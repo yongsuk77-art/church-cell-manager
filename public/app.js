@@ -177,7 +177,8 @@ function bindElements() {
     "visitType", "visitAlarmFields", "visitAlarmDate", "visitAlarmTime", "visitSummary", "addVisitBtn", "visitSubmitLabel", "cancelVisitEditBtn", "deleteVisitEditBtn", "visitMemberSummary", "visitTrashToggleBtn", "visitListToggleBtn", "visitList", "visitSection",
     "alarmCenter", "alarmBellBtn", "alarmCount", "alarmPanel", "alarmCloseBtn", "alarmList",
     "addCellBtn", "addCellModal", "addCellForm", "addCellName", "addCellMeta", "addCellGender", "addCellCloseBtn", "addCellSaveBtn",
-    "cellSettingsBtn", "cellSettingsModal", "cellSettingsForm", "cellSettingsTitle", "cellSettingsName", "cellSettingsMeta", "cellSettingsGender", "cellSettingsSort", "cellSettingsCloseBtn", "cellSettingsSaveBtn", "cellSettingsDeleteBtn",
+    "cellSettingsBtn", "cellSettingsModal", "cellSettingsForm", "cellSettingsTitle", "cellSettingsName", "cellSettingsMeta", "cellSettingsGender", "cellSettingsCloseBtn", "cellSettingsSaveBtn", "cellSettingsDeleteBtn",
+    "cellMoveUpBtn", "cellMoveDownBtn", "cellOrderPositionHint",
     "reorganizeToggleBtn", "reorganizeBar", "reorganizeCount", "reorganizeTarget", "reorganizeSelectAllBtn", "reorganizeClearBtn", "reorganizeMoveBtn", "reorganizeExitBtn",
     "toast"
   ].forEach((id) => {
@@ -211,6 +212,8 @@ function bindEvents() {
     submitCellSettings();
   });
   el.cellSettingsDeleteBtn.addEventListener("click", deleteCellFromSettings);
+  el.cellMoveUpBtn.addEventListener("click", () => moveCellInOrder(-1));
+  el.cellMoveDownBtn.addEventListener("click", () => moveCellInOrder(1));
   el.cellSettingsModal.addEventListener("click", (event) => {
     if (event.target === el.cellSettingsModal) closeCellSettingsModal();
   });
@@ -2418,7 +2421,7 @@ function openCellSettingsModal() {
   el.cellSettingsName.value = cell.name || "";
   el.cellSettingsMeta.value = cell.meta || "";
   el.cellSettingsGender.value = cell.gender === "남자" || cell.gender === "여자" ? cell.gender : "";
-  el.cellSettingsSort.value = Number.isFinite(Number(cell.sortOrder)) ? String(cell.sortOrder) : "";
+  renderCellOrderControls(cell);
   el.cellSettingsDeleteBtn.classList.toggle("hidden", cellLooksProtected(cell));
   el.cellSettingsModal.classList.remove("hidden");
   el.cellSettingsModal.setAttribute("aria-hidden", "false");
@@ -2428,6 +2431,60 @@ function openCellSettingsModal() {
 function closeCellSettingsModal() {
   el.cellSettingsModal.classList.add("hidden");
   el.cellSettingsModal.setAttribute("aria-hidden", "true");
+}
+
+function orderedCells() {
+  return state.cells
+    .slice()
+    .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)
+      || String(a.name || "").localeCompare(String(b.name || ""), "ko-KR", { numeric: true }));
+}
+
+function renderCellOrderControls(cell) {
+  if (!cell) return;
+  const order = orderedCells();
+  const index = order.findIndex((item) => item.id === cell.id);
+  el.cellOrderPositionHint.textContent = index >= 0
+    ? `현재 ${index + 1}번째 · 전체 ${order.length}개`
+    : "순서를 찾을 수 없습니다";
+  el.cellMoveUpBtn.disabled = index <= 0;
+  el.cellMoveDownBtn.disabled = index < 0 || index >= order.length - 1;
+}
+
+async function moveCellInOrder(direction) {
+  if (!ensureWritableStore()) return;
+  const cellId = el.cellSettingsModal.dataset.cellId;
+  const order = orderedCells();
+  const index = order.findIndex((item) => item.id === cellId);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= order.length) return;
+  const previousSortOrders = new Map(state.cells.map((item) => [item.id, item.sortOrder]));
+  const moved = order.slice();
+  [moved[index], moved[target]] = [moved[target], moved[index]];
+  moved.forEach((item, position) => { item.sortOrder = (position + 1) * 10; });
+  renderCellOrderControls(moved[target]);
+  render();
+  if (!state.apiOnline) {
+    persist();
+    return;
+  }
+  el.cellMoveUpBtn.disabled = true;
+  el.cellMoveDownBtn.disabled = true;
+  try {
+    const response = await writeFetch("/api/cells/reorder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cellIds: moved.map((item) => item.id) })
+    });
+    await readCellResponse(response, "셀 순서를 저장하지 못했습니다");
+    persist();
+  } catch (error) {
+    state.cells.forEach((item) => { item.sortOrder = previousSortOrders.get(item.id); });
+    render();
+    handleCellActionError(error, "셀 순서를 저장하지 못했습니다");
+  } finally {
+    renderCellOrderControls(state.cells.find((item) => item.id === cellId));
+  }
 }
 
 async function submitCellSettings() {
@@ -2445,8 +2502,6 @@ async function submitCellSettings() {
   }
   const gender = el.cellSettingsGender.value === "남자" || el.cellSettingsGender.value === "여자" ? el.cellSettingsGender.value : "";
   const patch = { name, meta: el.cellSettingsMeta.value.trim(), gender };
-  const sortOrder = Number(el.cellSettingsSort.value);
-  if (Number.isFinite(sortOrder) && el.cellSettingsSort.value !== "") patch.sortOrder = Math.trunc(sortOrder);
   el.cellSettingsSaveBtn.disabled = true;
   try {
     if (state.apiOnline) {

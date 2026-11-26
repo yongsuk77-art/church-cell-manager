@@ -4204,6 +4204,42 @@ textarea[readonly] {
   font: inherit;
 }
 
+.cell-order-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffdf8;
+}
+
+.cell-order-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--muted);
+}
+
+.cell-order-copy strong {
+  color: var(--ink);
+}
+
+.cell-order-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.cell-order-buttons button[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .cell-dialog-actions {
   display: flex;
   justify-content: flex-end;

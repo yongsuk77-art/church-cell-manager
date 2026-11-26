@@ -3213,6 +3213,65 @@ function normalizeCellGender(value) {
   return gender === "남자" || gender === "여자" ? gender : "";
 }
 
+const CELL_NAME_ORDER_PATTERN = /^([^\d]*)\s*(\d+)/;
+
+function parseCellOrderKey(name) {
+  const match = CELL_NAME_ORDER_PATTERN.exec(String(name || "").trim());
+  if (!match) return null;
+  const number = Number(match[2]);
+  return Number.isFinite(number) ? { prefix: match[1].trim(), number } : null;
+}
+
+function cellOrderSiblingKey(name, prefix) {
+  const key = parseCellOrderKey(name);
+  return key && key.prefix === prefix ? key : null;
+}
+
+// 같은 이름 접두사를 가진 셀들 사이에서 번호 순서가 들어갈 자리를 찾는다.
+// 예: "청년 8셀"은 청년 7셀 바로 뒤(다음 셀 앞)에 들어간다. 인접 순번 사이에 틈이
+// 없으면 전체 순서를 10단위로 다시 매긴다.
+async function resolveCellSortOrder(env, churchId, name) {
+  const rows = await env.DB.prepare(
+    "SELECT id, name, sort_order AS sortOrder FROM cells WHERE church_id = ? ORDER BY sort_order, name"
+  ).bind(churchId).all();
+  const cells = (rows.results || []).map((cell) => ({ ...cell, sortOrder: Number(cell.sortOrder) || 0 }));
+  const maxOrder = cells.reduce((max, cell) => Math.max(max, cell.sortOrder), 0);
+  const key = parseCellOrderKey(name);
+  const siblings = cells
+    .map((cell, index) => ({ index, sibling: cellOrderSiblingKey(cell.name, key?.prefix) }))
+    .filter((entry) => entry.sibling);
+  if (!key || !siblings.length) return { sortOrder: maxOrder + 10, updates: [] };
+
+  let beforeIndex = -1;
+  for (const entry of siblings) {
+    if (entry.sibling.number < key.number) beforeIndex = entry.index;
+  }
+  const insertIndex = beforeIndex >= 0 ? beforeIndex + 1 : siblings[0].index;
+  const prevOrder = insertIndex > 0 ? cells[insertIndex - 1].sortOrder : null;
+  const nextOrder = insertIndex < cells.length ? cells[insertIndex].sortOrder : null;
+
+  if (prevOrder === null && nextOrder === null) return { sortOrder: 10, updates: [] };
+  if (prevOrder === null && nextOrder > 1) return { sortOrder: Math.floor(nextOrder / 2), updates: [] };
+  if (nextOrder === null) return { sortOrder: prevOrder + 10, updates: [] };
+  if (nextOrder - prevOrder >= 2) {
+    return { sortOrder: prevOrder + Math.floor((nextOrder - prevOrder) / 2), updates: [] };
+  }
+
+  const mergedIds = [...cells.slice(0, insertIndex).map((cell) => cell.id), "", ...cells.slice(insertIndex).map((cell) => cell.id)];
+  const byId = new Map(cells.map((cell) => [cell.id, cell]));
+  const updates = [];
+  let sortOrder = 10;
+  mergedIds.forEach((id, index) => {
+    const value = (index + 1) * 10;
+    if (!id) {
+      sortOrder = value;
+      return;
+    }
+    if (byId.get(id)?.sortOrder !== value) updates.push({ id, sortOrder: value });
+  });
+  return { sortOrder, updates };
+}
+
 async function handleCells(request, env, path, viewerRole = ADMIN_ROLE, viewer = ownerViewer()) {
   requireViewer(viewer);
   const cellId = clean(path[1]);
@@ -3247,6 +3306,26 @@ async function handleCells(request, env, path, viewerRole = ADMIN_ROLE, viewer =
     return json({ moved: moved.length, cellId: targetCellId });
   }
 
+  if (request.method === "POST" && path.length === 2 && cellId === "reorder") {
+    requireCellManagement(viewer);
+    const body = await request.json().catch(() => ({}));
+    const cellIds = uniqueCleanValues(Array.isArray(body.cellIds) ? body.cellIds : []);
+    const rows = await env.DB.prepare(
+      "SELECT id FROM cells WHERE church_id = ? ORDER BY sort_order, name"
+    ).bind(viewer.churchId).all();
+    const currentIds = (rows.results || []).map((row) => row.id);
+    if (!cellIds.length || cellIds.length !== currentIds.length
+      || cellIds.some((id) => !currentIds.includes(id))) {
+      throw new HttpError("셀 목록을 새로고침한 뒤 다시 시도해 주세요", 400, "CELL_ORDER_INVALID");
+    }
+    const now = new Date().toISOString();
+    await env.DB.batch(cellIds.map((id, index) => env.DB.prepare(
+      "UPDATE cells SET sort_order = ?, updated_at = ? WHERE id = ? AND church_id = ?"
+    ).bind((index + 1) * 10, now, id, viewer.churchId)));
+    await audit(env, request, "cell.reorder", "cell", viewer.churchId, { order: currentIds }, { order: cellIds });
+    return json({ ok: true, count: cellIds.length });
+  }
+
   if (request.method === "GET" && !cellId) {
     const rows = await env.DB.prepare(
       `SELECT c.id, c.name, c.meta, c.gender, c.sort_order AS sortOrder, c.is_system AS isSystem,
@@ -3267,18 +3346,24 @@ async function handleCells(request, env, path, viewerRole = ADMIN_ROLE, viewer =
     const meta = clean(body.meta).slice(0, CELL_META_MAX_LENGTH);
     const gender = normalizeCellGender(body.gender);
     let sortOrder = Number(body.sortOrder);
+    let orderUpdates = [];
     if (!Number.isFinite(sortOrder) || sortOrder <= 0) {
-      const highest = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS maxOrder FROM cells WHERE church_id = ?")
-        .bind(viewer.churchId).first();
-      sortOrder = Number(highest?.maxOrder || 0) + 10;
+      const placement = await resolveCellSortOrder(env, viewer.churchId, name);
+      sortOrder = placement.sortOrder;
+      orderUpdates = placement.updates;
     }
     sortOrder = Math.trunc(sortOrder);
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
-    await env.DB.prepare(
-      `INSERT INTO cells (id, name, meta, gender, sort_order, created_at, updated_at, church_id, is_system)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`
-    ).bind(id, name, meta, gender, sortOrder, now, now, viewer.churchId).run();
+    await env.DB.batch([
+      ...orderUpdates.map((update) => env.DB.prepare(
+        "UPDATE cells SET sort_order = ?, updated_at = ? WHERE id = ? AND church_id = ?"
+      ).bind(update.sortOrder, now, update.id, viewer.churchId)),
+      env.DB.prepare(
+        `INSERT INTO cells (id, name, meta, gender, sort_order, created_at, updated_at, church_id, is_system)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`
+      ).bind(id, name, meta, gender, sortOrder, now, now, viewer.churchId)
+    ]);
     const cell = { id, name, meta, gender, sortOrder };
     await audit(env, request, "cell.create", "cell", id, "", cell);
     return json({ cell }, 201);

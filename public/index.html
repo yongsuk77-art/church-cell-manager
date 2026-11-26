@@ -30,7 +30,7 @@
     <link rel="icon" href="/favicon.png?v=community-icon-2" type="image/png" sizes="512x512">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=community-icon-2">
     <link rel="manifest" href="/manifest.webmanifest?v=pwa-1">
-    <link rel="stylesheet" href="./styles.css?v=cell-management-1">
+    <link rel="stylesheet" href="./styles.css?v=cell-order-1">
   </head>
   <body>
     <div class="app-shell">
@@ -750,7 +750,17 @@
               <option value="여자">여자</option>
             </select>
           </label>
-          <label>정렬 순서 <span class="field-hint">작을수록 앞에서 표시</span><input id="cellSettingsSort" type="number" step="1"></label>
+          <div class="cell-order-control">
+            <div class="cell-order-copy">
+              <strong>표시 순서</strong>
+              <span class="field-hint" id="cellOrderPositionHint">—</span>
+              <span class="field-hint">버튼을 누르면 바로 저장됩니다</span>
+            </div>
+            <div class="cell-order-buttons">
+              <button class="icon-button text-button" id="cellMoveUpBtn" type="button" title="위로 이동">▲ 위로</button>
+              <button class="icon-button text-button" id="cellMoveDownBtn" type="button" title="아래로 이동">▼ 아래로</button>
+            </div>
+          </div>
         </div>
         <div class="cell-dialog-actions">
           <button class="icon-button text-button" id="cellSettingsSaveBtn" type="submit">저장</button>
@@ -983,6 +993,6 @@
     <div id="toast" class="toast" role="status"></div>
     <script src="./member-details.js?v=member-details-4"></script>
     <script src="./pwa.js?v=pwa-1"></script>
-    <script src="./app.js?v=call-history-privacy-1"></script>
+    <script src="./app.js?v=cell-order-1"></script>
   </body>
 </html>
