@@ -69,6 +69,7 @@ function bindEvents() {
 
   el.userForm.addEventListener("submit", saveUser);
   el.userRole.addEventListener("change", syncUserRoleControls);
+  el.userAllCells.addEventListener("change", syncUserAllCells);
   el.userList.addEventListener("click", handleUserAction);
   el.cancelUserEditBtn.addEventListener("click", resetUserForm);
 }
@@ -674,6 +675,14 @@ function renderUserCellPicker(selected = []) {
   const selectedSet = new Set(selected);
   el.userCellPicker.innerHTML = (state.overview?.cells || []).map((cell) => `<label class="cell-choice"><input type="checkbox" value="${attr(cell.id)}" ${selectedSet.has(cell.id) ? "checked" : ""}><span><strong>${html(cell.name)}</strong><small>${html(cell.meta || "")}</small></span></label>`).join("");
   syncUserRoleControls();
+  syncUserAllCells();
+}
+
+function syncUserAllCells() {
+  // 전체 셀을 켜면 개별 셀 체크는 무시되므로 선택 목록을 읽기 상태로 바꾼다.
+  const allCells = Boolean(el.userAllCells?.checked);
+  el.userCellPicker.classList.toggle("picker-disabled", allCells);
+  el.userCellPicker.setAttribute("aria-disabled", allCells ? "true" : "false");
 }
 
 function renderUsers() {
@@ -681,7 +690,7 @@ function renderUsers() {
   const users = state.overview.managedUsers || [];
   el.userList.innerHTML = users.map((user) => `<article class="user-item${user.status === "pending" ? " pending-user" : ""}">
     <div class="work-item-head"><div><h4>${html(user.displayName)}</h4><p>${html(user.username)} · ${html(user.roleLabel)}</p></div><span class="status-badge status-${attr(user.status)}">${userStatusLabel(user.status)}</span></div>
-    <p>${user.hasGlobalScope ? "현재 교회 전체 셀" : ((user.cellIds || []).map(cellName).join(", ") || (user.status === "pending" ? "승인할 셀을 선택하세요" : "담당 셀 없음"))}</p>
+    <p>${user.id === "owner" ? "현재 교회 전체 셀" : user.allCells ? "전체 셀 (앞으로 만드는 셀 포함)" : ((user.cellIds || []).map(cellName).join(", ") || (user.status === "pending" ? "승인할 셀을 선택하세요" : "담당 셀 없음"))}</p>
     <div class="work-meta"><span>${user.canViewSensitive ? "민감정보 열람" : "민감정보 가림"}</span><span>${user.canEdit ? "수정 가능" : "조회 전용"}</span>${user.canManageUsers ? "<span>사용자 승인 가능</span>" : ""}${user.requestedAt && user.status === "pending" ? `<span>신청 ${formatDateTime(user.requestedAt)}</span>` : ""}${user.lastLoginAt ? `<span>최근 로그인 ${formatDateTime(user.lastLoginAt)}</span>` : ""}</div>
     ${user.id !== "owner" ? `<div class="item-actions"><button data-user-action="edit" data-user-id="${attr(user.id)}" type="button">${user.status === "pending" ? "승인 설정" : "권한 편집"}</button>${user.status !== "pending" ? `<button data-user-action="toggle" data-user-id="${attr(user.id)}" type="button">${user.status === "active" ? "사용 중지" : "다시 사용"}</button>` : ""}</div>` : ""}
   </article>`).join("");
@@ -704,6 +713,7 @@ async function saveUser(event) {
     displayName: el.userDisplayName.value.trim(),
     role: el.userRole.value,
     cellIds,
+    allCells: el.userAllCells.checked,
     canViewSensitive: el.userCanSensitive.checked,
     canEdit: el.userCanEdit.checked,
     canManageMembers: el.userCanManage.checked
@@ -755,6 +765,7 @@ async function handleUserAction(event) {
     el.userCanSensitive.checked = user.canViewSensitive;
     el.userCanEdit.checked = user.canEdit;
     el.userCanManage.checked = user.canManageUsers;
+    el.userAllCells.checked = user.allCells === true;
     renderUserCellPicker(user.cellIds || []);
     el.userForm.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
