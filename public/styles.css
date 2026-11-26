@@ -974,6 +974,74 @@ label.check-field input {
   align-content: start;
 }
 
+.photo-history {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.photo-history-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.photo-history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.photo-history-item {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.photo-history-item:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.photo-history-item:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.photo-history-item img {
+  width: 64px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.photo-history-item span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.photo-history-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .photo-history-item img {
+    width: 56px;
+    height: 70px;
+  }
+}
+
 .quick-cell-move {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

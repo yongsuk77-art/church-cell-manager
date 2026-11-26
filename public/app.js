@@ -166,7 +166,7 @@ function bindElements() {
     "attendanceDate", "attendanceDateLabel", "attendanceHistory", "attendanceModeTabs", "attendanceSummary", "attendanceCellStats", "attendanceMemberGrid", "attendanceResults",
     "attendanceSaveBtn", "attendanceClearBtn", "settingsBtn", "settingsModal", "settingsForm", "settingsTabs", "settingsCloseBtn", "settingsCancelBtn", "logoutBtn", "annualReportBtn", "railAnnualReportBtn",
     "communityTitleText", "communityTitleInput", "saveCommunityTitleBtn", "currentChurchStatus", "churchSwitchSelect", "churchSwitchBtn", "churchCreatePanel", "newChurchName", "newChurchFirstCell", "churchCreateBtn", "churchUsersLink", "churchSettingsStatus", "currentPassword", "newPassword", "confirmPassword", "autoLoginStatus", "autoLoginRevokeBtn", "passkeyStatus", "passkeyRegisterBtn", "passkeyClearBtn", "pwaInstallStatus", "pwaInstallBtn", "webPushStatusBadge", "webPushDevice", "webPushRegisterBtn", "webPushTestBtn", "webPushUnregisterBtn", "webPushStatus", "relayEnrollmentStatusBadge", "relayEnrollmentSummary", "relayEnrollmentRequestPanel", "relayEnrollmentRequestLabel", "relayEnrollmentRequestCodeOutput", "relayEnrollmentRequestExpiry", "relayEnrollmentRequestCreateBtn", "relayEnrollmentRequestCopyBtn", "relayEnrollmentStatus", "callNoteRefreshBtn", "callNoteWebhookUrl", "callNoteTokenBtn", "callNoteTokenReissueBtn", "callNoteTokenOutput", "callNoteStatus", "callNoteInbox", "mobileNotificationStatusBadge", "mobilePairCodeOutput", "mobilePairCodeExpiry", "mobilePairCodeCreateBtn", "mobilePairLockHint", "mobileDeviceList", "mobileNotificationRefreshBtn", "mobileDeliveryList", "mobileNotificationStatus", "visitDatesModal", "visitDatesCloseBtn", "visitMonthPrevBtn", "visitMonthNextBtn", "visitMonthLabel", "visitCalendar", "visitDateSelectedLabel", "visitDateEntries", "visitRecordModal", "visitRecordCloseBtn", "detailPanel", "emptyDetail",
-    "memberForm", "formMode", "formTitle", "backToListBtn", "basicInfoJumpBtn", "contactMemberBtn", "contactMemberActions", "contactCallLink", "contactSmsLink", "bottomBackToListBtn", "closePanelBtn", "photoPreview", "profileDetails", "openVisitRecordBtn", "openMemberMemosBtn", "memberWordBtn", "memberPrintBtn",
+    "memberForm", "formMode", "formTitle", "backToListBtn", "basicInfoJumpBtn", "contactMemberBtn", "contactMemberActions", "contactCallLink", "contactSmsLink", "bottomBackToListBtn", "closePanelBtn", "photoPreview", "photoHistory", "photoHistoryList", "profileDetails", "openVisitRecordBtn", "openMemberMemosBtn", "memberWordBtn", "memberPrintBtn",
     "quickCellMovePanel", "quickCellMove", "quickCellMoveBtn",
     "photoInput", "memberName", "memberTitle", "memberCell",
     "memberRole", "memberBaptismStatus", "memberPhone", "memberHomePhone", "memberBirth", "memberBirthCalendar", "memberRegisteredAt", "memberRegisteredAtPicker", "memberRegisteredAtPickerBtn", "memberAge", "memberCalendar", "memberAddress", "memberLongAbsent", "memberMemo", "memberPrayer",
@@ -388,6 +388,7 @@ function bindEvents() {
     renderMemberTimeline();
   });
   el.photoInput.addEventListener("change", handlePhotoPick);
+  el.photoHistoryList.addEventListener("click", handlePhotoHistoryClick);
   el.memberPhone.addEventListener("input", () => formatPhoneField(el.memberPhone, "mobile"));
   el.memberHomePhone.addEventListener("input", () => formatPhoneField(el.memberHomePhone, "landline"));
   el.memberBirth.addEventListener("input", formatBirthField);
@@ -952,6 +953,79 @@ function updatePhotoPreview(member) {
     .replace("<span", "<div id=\"photoPreview\"")
     .replace("</span>", "</div>");
   el.photoPreview = document.getElementById("photoPreview");
+}
+
+// 이전 사진 스트립: 교체되어 현재 사진이 아닌 사진들을 모아서 보여주고, 누르면 되돌린다.
+const photoHistoryCache = new Map();
+
+function photoHistoryLabel(replacedAt) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(replacedAt || ""));
+  return match ? `${match[1]}.${Number(match[2])}.${Number(match[3])}` : "";
+}
+
+function renderPhotoHistory(member) {
+  if (!el.photoHistory) return;
+  const cached = member && !isDraftMember(member) ? photoHistoryCache.get(member.id) : null;
+  const photos = cached?.photos || [];
+  if (!member || isDraftMember(member) || !state.apiOnline || !(state.viewer?.canEdit) || !photos.length) {
+    el.photoHistory.classList.add("hidden");
+    el.photoHistoryList.innerHTML = "";
+    return;
+  }
+  el.photoHistory.classList.remove("hidden");
+  el.photoHistoryList.innerHTML = photos.map((photo) => `
+    <button class="photo-history-item" type="button" data-photo-history="${escapeAttribute(photo.id)}" title="이 사진으로 되돌리기">
+      <img src="${escapeAttribute(photo.photoUrl)}" alt="이전 사진 ${escapeAttribute(photoHistoryLabel(photo.replacedAt))}" loading="lazy">
+      <span>${photoHistoryLabel(photo.replacedAt)}</span>
+    </button>`).join("");
+}
+
+async function loadPhotoHistory(memberId) {
+  if (!memberId || !state.apiOnline) return;
+  if (isDraftMember(state.members.find((member) => member.id === memberId))) return;
+  try {
+    const response = await fetch(`/api/members/${encodeURIComponent(memberId)}/photos`, { headers: { Accept: "application/json" } });
+    if (!response.ok) return;
+    const data = await response.json().catch(() => ({}));
+    const photos = Array.isArray(data.photos) ? data.photos : [];
+    photoHistoryCache.set(memberId, { photos });
+    const member = selectedMember();
+    if (member?.id === memberId) renderPhotoHistory(member);
+  } catch {
+    // 사진 기록이 없거나 서버가 준비되지 않으면 스트립만 숨긴다.
+  }
+}
+
+async function handlePhotoHistoryClick(event) {
+  const button = closestElement(event.target, "[data-photo-history]");
+  if (!button || button.disabled) return;
+  const member = selectedMember();
+  if (!member || !state.apiOnline || !state.viewer?.canEdit) return;
+  const historyId = button.dataset.photoHistory || "";
+  if (!historyId) return;
+  if (!confirm("이 사진을 현재 사진으로 되돌릴까요?\n지금 사진은 이전 사진으로 보관됩니다.")) return;
+  button.disabled = true;
+  try {
+    const response = await writeFetch(`/api/members/${encodeURIComponent(member.id)}/photos/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ historyId })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "사진을 되돌리지 못했습니다");
+    member.photoKey = data.photoKey || "";
+    member.photoUrl = data.photoUrl || "";
+    member.photoRemoved = false;
+    photoHistoryCache.delete(member.id);
+    persist();
+    renderMembers();
+    updatePhotoPreview(member);
+    toast("이전 사진으로 되돌렸습니다");
+    await loadPhotoHistory(member.id);
+  } catch (error) {
+    button.disabled = false;
+    toast(error?.message || "사진을 되돌리지 못했습니다");
+  }
 }
 
 async function exportCareReport(kind, scope = "member") {
@@ -1990,6 +2064,8 @@ function renderDetail() {
   renderVisitMemberSummary(member);
   renderContactActions(member);
   updatePhotoPreview(member);
+  renderPhotoHistory(member);
+  loadPhotoHistory(member.id).catch(() => {});
 
   el.memberName.value = member.name || "";
   el.memberTitle.value = member.title || "";
@@ -2629,6 +2705,8 @@ async function uploadPhotoToApi(memberId, file) {
     member.photoKey = saved.photoKey || "";
     member.photoUrl = saved.photoUrl || "";
   }
+  photoHistoryCache.delete(memberId);
+  loadPhotoHistory(memberId).catch(() => {});
 }
 
 function archiveSelected() {

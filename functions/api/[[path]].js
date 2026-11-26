@@ -3424,6 +3424,23 @@ async function handleMembers(request, env, path, viewerRole = ADMIN_ROLE, viewer
     return getMemberTimeline(env, clean(id), viewer);
   }
 
+  if (request.method === "GET" && path[2] === "photos" && path.length === 3) {
+    requireViewer(viewer);
+    await assertViewerMemberAccess(env, viewer, id);
+    if (!(await memberPhotoHistoryEnabled(env))) return json({ photos: [] });
+    const rows = await env.DB.prepare(
+      `SELECT id, photo_key AS photoKey, content_type AS contentType, replaced_at AS replacedAt
+       FROM member_photo_history WHERE member_id = ?
+       ORDER BY replaced_at DESC LIMIT 12`
+    ).bind(id).all();
+    return json({
+      photos: (rows.results || []).map((photo) => ({
+        ...photo,
+        photoUrl: `/api/photos/${encodeURIComponent(photo.photoKey)}`
+      }))
+    });
+  }
+
   if (request.method === "POST" && path.length === 1) {
     requireViewerEdit(viewer);
     const body = await request.json();
@@ -3513,6 +3530,9 @@ async function handleMembers(request, env, path, viewerRole = ADMIN_ROLE, viewer
     await assertViewerMemberAccess(env, viewer, id);
     const member = normalizeMember(scopedMemberBody({ ...previous, ...body, id }, previous, viewer), id);
     if (!viewerCanAccessCell(viewer, member.cellId)) throw new HttpError("Cell access is required", 403);
+    if (previous.photoKey && member.photoKey !== previous.photoKey) {
+      await archiveMemberPhotoHistory(env, id, previous.photoKey, previous.updatedAt || member.updatedAt, member.updatedAt);
+    }
     await env.DB.prepare(
       `UPDATE members
        SET cell_id = ?, name = ?, title = ?, role = ?, phone = ?, home_phone = ?, birth = ?, registered_at = ?, address = ?,
@@ -3566,6 +3586,12 @@ async function handleMembers(request, env, path, viewerRole = ADMIN_ROLE, viewer
     requireViewerEdit(viewer);
     await assertViewerMemberAccess(env, viewer, id);
     return uploadMemberPhoto(request, env, id);
+  }
+
+  if (request.method === "POST" && path[2] === "photos" && path[3] === "restore") {
+    requireViewerEdit(viewer);
+    await assertViewerMemberAccess(env, viewer, id);
+    return restoreMemberPhoto(request, env, id);
   }
 
   if (request.method === "DELETE" && path.length === 2) {
@@ -4329,6 +4355,59 @@ async function handleCallNoteImports(request, env, path, viewerRole, viewer = nu
   return json({ error: "Not found" }, 404);
 }
 
+async function memberPhotoHistoryEnabled(env) {
+  return d1HasColumn(env, "member_photo_history", "photo_key");
+}
+
+// 사진을 교체/삭제하기 전 이전 사진을 이력으로 보관한다. R2에 실제 파일이
+// 확인되어야 이행을 남기므로, 파일이 이미 없는 키는 조용히 건너뛴다.
+async function archiveMemberPhotoHistory(env, memberId, previousPhotoKey, takenAt, replacedAt) {
+  const key = clean(previousPhotoKey);
+  if (!key || !(await memberPhotoHistoryEnabled(env))) return false;
+  let contentType = "";
+  let byteSize = 0;
+  if (env.PHOTOS?.head) {
+    const head = await env.PHOTOS.head(key).catch(() => null);
+    if (!head) return false;
+    contentType = clean(head.httpMetadata?.contentType).slice(0, 100);
+    byteSize = Number(head.size || 0);
+  }
+  await env.DB.prepare(
+    `INSERT INTO member_photo_history (id, member_id, photo_key, content_type, byte_size, created_at, replaced_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).bind(crypto.randomUUID(), memberId, key, contentType, byteSize, clean(takenAt) || replacedAt, replacedAt).run();
+  return true;
+}
+
+async function restoreMemberPhoto(request, env, memberId) {
+  if (!(await memberPhotoHistoryEnabled(env))) {
+    return json({ error: "사진 기록을 사용할 수 없습니다", code: "PHOTO_HISTORY_UNAVAILABLE" }, 503);
+  }
+  const body = await request.json().catch(() => ({}));
+  const historyId = clean(body.historyId);
+  if (!historyId) return json({ error: "historyId is required" }, 400);
+  const entry = await env.DB.prepare(
+    "SELECT id, photo_key AS photoKey FROM member_photo_history WHERE id = ? AND member_id = ?"
+  ).bind(historyId, memberId).first();
+  if (!entry) return json({ error: "복원할 사진을 찾을 수 없습니다", code: "PHOTO_HISTORY_NOT_FOUND" }, 404);
+  if (env.PHOTOS?.head) {
+    const head = await env.PHOTOS.head(entry.photoKey).catch(() => null);
+    if (!head) return json({ error: "저장된 사진 파일을 찾을 수 없습니다", code: "PHOTO_FILE_MISSING" }, 404);
+  }
+  const current = await getMember(env, memberId);
+  const now = new Date().toISOString();
+  if (current?.photoKey && current.photoKey !== entry.photoKey) {
+    await archiveMemberPhotoHistory(env, memberId, current.photoKey, current.updatedAt || now, now);
+  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE members SET photo_key = ?, updated_at = ? WHERE id = ?")
+      .bind(entry.photoKey, now, memberId),
+    env.DB.prepare("DELETE FROM member_photo_history WHERE id = ?").bind(historyId)
+  ]);
+  await audit(env, request, "member.photo.restore", "member", memberId, "", { historyId, photoKey: entry.photoKey });
+  return json({ photoKey: entry.photoKey, photoUrl: `/api/photos/${encodeURIComponent(entry.photoKey)}` });
+}
+
 async function uploadMemberPhoto(request, env, memberId) {
   if (!env.PHOTOS) return json({ error: "R2 binding PHOTOS is not configured" }, 503);
   const formData = await request.formData();
@@ -4336,12 +4415,16 @@ async function uploadMemberPhoto(request, env, memberId) {
   if (!(photo instanceof File)) return json({ error: "photo file is required" }, 400);
   if (!photo.type.startsWith("image/")) return json({ error: "image file is required" }, 400);
 
+  const previous = await getMember(env, memberId);
   const safeName = photo.name.replace(/[^\w.-]+/g, "_").slice(-80) || "photo";
   const key = `members/${memberId}/${Date.now()}-${safeName}`;
   await env.PHOTOS.put(key, photo.stream(), {
     httpMetadata: { contentType: photo.type }
   });
   const updatedAt = new Date().toISOString();
+  if (previous?.photoKey && previous.photoKey !== key) {
+    await archiveMemberPhotoHistory(env, memberId, previous.photoKey, previous.updatedAt || updatedAt, updatedAt);
+  }
   await env.DB.prepare("UPDATE members SET photo_key = ?, updated_at = ? WHERE id = ?")
     .bind(key, updatedAt, memberId)
     .run();
@@ -4361,7 +4444,7 @@ async function handlePhotoRead(request, env, keyParts, viewerRole, viewer = null
   const cellChurchScoped = await d1HasColumn(env, "cells", "church_id");
   const noteChurchScoped = await d1HasColumn(env, "notes", "church_id");
   if (viewer) {
-    const member = cellChurchScoped
+    let member = cellChurchScoped
       ? await env.DB.prepare(
         `SELECT member.cell_id AS cellId, cell.church_id AS churchId
          FROM members member JOIN cells cell ON cell.id = member.cell_id
@@ -4376,7 +4459,29 @@ async function handlePhotoRead(request, env, keyParts, viewerRole, viewer = null
         || !viewerCanAccessCell(viewer, member.cellId)) {
         return new Response("Not found", { status: 404 });
       }
-    } else {
+    } else if (await memberPhotoHistoryEnabled(env)) {
+      // 교체되어 현재 사진이 아닌 사진도, 소유 회원과 같은 권한이면 볼 수 있다.
+      const archived = cellChurchScoped
+        ? await env.DB.prepare(
+          `SELECT member.cell_id AS cellId, cell.church_id AS churchId
+           FROM member_photo_history history
+           JOIN members member ON member.id = history.member_id
+           LEFT JOIN cells cell ON cell.id = member.cell_id
+           WHERE history.photo_key = ? LIMIT 1`
+        ).bind(key).first()
+        : await env.DB.prepare(
+          `SELECT member.cell_id AS cellId
+           FROM member_photo_history history
+           JOIN members member ON member.id = history.member_id
+           WHERE history.photo_key = ? LIMIT 1`
+        ).bind(key).first();
+      if (archived
+        && !(cellChurchScoped && archived.churchId !== viewer.churchId)
+        && viewerCanAccessCell(viewer, archived.cellId)) {
+        member = archived;
+      }
+    }
+    if (!member) {
       const noteAttachment = viewerCanUseMemos(viewer)
         ? await env.DB.prepare(
           `SELECT 1 AS allowed FROM note_attachments attachment
