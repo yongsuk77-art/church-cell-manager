@@ -644,9 +644,7 @@ function render() {
 }
 
 function renderCellTabs() {
-  el.cellTabs.innerHTML = state.cells
-    .slice()
-    .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+  el.cellTabs.innerHTML = orderedCells()
     .map((cell) => {
       const count = state.members.filter((member) => member.cellId === cell.id && !member.archivedAt && !member.trashedAt).length;
       return `<button class="cell-tab ${cellGenderClass(cell)} ${cell.id === state.selectedCellId ? "active" : ""}" data-cell-id="${cell.id}" type="button">
@@ -682,7 +680,7 @@ function cellGenderClass(cell) {
 }
 
 function renderCellSelect() {
-  const optionsHtml = state.cells
+  const optionsHtml = orderedCells()
     .map((cell) => `<option value="${cell.id}">${escapeHtml(cell.name)} ${escapeHtml(cell.meta || "")}</option>`)
     .join("");
   el.memberCell.innerHTML = optionsHtml;
@@ -1162,7 +1160,7 @@ function careReportGroups(report, preparedMembers) {
     byCell.get(cellId).push(item);
   }
 
-  const groups = state.cells
+  const groups = orderedCells()
     .filter((cell) => byCell.has(cell.id))
     .map((cell) => ({ title: cell.name, members: byCell.get(cell.id) }));
   if (byCell.has("unknown")) groups.push({ title: "셀 없음", members: byCell.get("unknown") });
@@ -2294,7 +2292,7 @@ function renderReorganizeBar() {
   el.reorganizeBar.classList.toggle("hidden", !active);
   if (!active) return;
 
-  const cells = state.cells.slice().sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+  const cells = orderedCells();
   const previousTarget = el.reorganizeTarget.value;
   el.reorganizeTarget.innerHTML = cells
     .map((cell) => `<option value="${escapeAttribute(cell.id)}">${escapeHtml(cell.name)}${cell.meta ? " " + escapeHtml(cell.meta) : ""}</option>`)
