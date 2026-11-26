@@ -77,6 +77,7 @@ const state = {
     canViewSensitive: true,
     canEdit: true,
     canManageUsers: true,
+    canManageCells: true,
     canManageSettings: true,
     canUseMemos: true
   },
@@ -2313,7 +2314,7 @@ async function moveMemberCellToApi(memberId, cellId) {
 }
 
 function canManageCells() {
-  return Boolean(state.viewer?.canManageUsers);
+  return Boolean(state.viewer?.canManageCells);
 }
 
 function handleMemberCardClick(memberId) {

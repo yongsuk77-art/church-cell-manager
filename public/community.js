@@ -691,10 +691,11 @@ function renderUsers() {
   el.userList.innerHTML = users.map((user) => `<article class="user-item${user.status === "pending" ? " pending-user" : ""}">
     <div class="work-item-head"><div><h4>${html(user.displayName)}</h4><p>${html(user.username)} · ${html(user.roleLabel)}</p></div><span class="status-badge status-${attr(user.status)}">${userStatusLabel(user.status)}</span></div>
     <p>${user.id === "owner" ? "현재 교회 전체 셀" : user.allCells ? "전체 셀 (앞으로 만드는 셀 포함)" : ((user.cellIds || []).map(cellName).join(", ") || (user.status === "pending" ? "승인할 셀을 선택하세요" : "담당 셀 없음"))}</p>
-    <div class="work-meta"><span>${user.canViewSensitive ? "민감정보 열람" : "민감정보 가림"}</span><span>${user.canEdit ? "수정 가능" : "조회 전용"}</span>${user.canManageUsers ? "<span>사용자 승인 가능</span>" : ""}${user.requestedAt && user.status === "pending" ? `<span>신청 ${formatDateTime(user.requestedAt)}</span>` : ""}${user.lastLoginAt ? `<span>최근 로그인 ${formatDateTime(user.lastLoginAt)}</span>` : ""}</div>
+    <div class="work-meta"><span>${user.canViewSensitive ? "민감정보 열람" : "민감정보 가림"}</span><span>${user.canEdit ? "수정 가능" : "조회 전용"}</span>${user.canManageCells ? "<span>셀 관리 가능</span>" : ""}${user.canManageUsers ? "<span>사용자 승인 가능</span>" : ""}${user.requestedAt && user.status === "pending" ? `<span>신청 ${formatDateTime(user.requestedAt)}</span>` : ""}${user.lastLoginAt ? `<span>최근 로그인 ${formatDateTime(user.lastLoginAt)}</span>` : ""}</div>
     ${user.id !== "owner" ? `<div class="item-actions"><button data-user-action="edit" data-user-id="${attr(user.id)}" type="button">${user.status === "pending" ? "승인 설정" : "권한 편집"}</button>${user.status !== "pending" ? `<button data-user-action="toggle" data-user-id="${attr(user.id)}" type="button">${user.status === "active" ? "사용 중지" : "다시 사용"}</button>` : ""}</div>` : ""}
   </article>`).join("");
   el.userCanManageRow.classList.toggle("hidden", state.overview.viewer.role !== "owner");
+  el.userCanManageCellsRow.classList.toggle("hidden", state.overview.viewer.role !== "owner");
 }
 
 function syncUserRoleControls() {
@@ -716,6 +717,7 @@ async function saveUser(event) {
     allCells: el.userAllCells.checked,
     canViewSensitive: el.userCanSensitive.checked,
     canEdit: el.userCanEdit.checked,
+    canManageCells: el.userCanManageCells.checked,
     canManageMembers: el.userCanManage.checked
   };
   if (state.editingUserStatus === "pending") body.status = "active";
@@ -764,6 +766,7 @@ async function handleUserAction(event) {
     el.userRole.value = user.role;
     el.userCanSensitive.checked = user.canViewSensitive;
     el.userCanEdit.checked = user.canEdit;
+    el.userCanManageCells.checked = user.canManageCells === true;
     el.userCanManage.checked = user.canManageUsers;
     el.userAllCells.checked = user.allCells === true;
     renderUserCellPicker(user.cellIds || []);

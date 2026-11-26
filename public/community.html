@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#276a63">
     <title>공동체 관리 | 목양웹</title>
     <link rel="icon" href="/favicon.png" type="image/png">
-    <link rel="stylesheet" href="/community.css?v=all-cells-1">
+    <link rel="stylesheet" href="/community.css?v=cell-manage-1">
   </head>
   <body>
     <header class="community-header">
@@ -233,6 +233,10 @@
               <input id="userCanEdit" type="checkbox" checked>
               <span>자료 수정 허용</span>
             </label>
+            <label class="check-row" id="userCanManageCellsRow">
+              <input id="userCanManageCells" type="checkbox">
+              <span>셀 추가·이름 변경·순서 관리 (사용자 관리와 별개)</span>
+            </label>
             <label class="check-row" id="userCanManageRow">
               <input id="userCanManage" type="checkbox">
               <span>가입 승인 및 공동 사용자 권한 관리</span>
@@ -249,6 +253,6 @@
 
     <div class="toast hidden" id="toast" role="status"></div>
     <script src="/vendor/qrcode.js" defer></script>
-    <script src="/community.js?v=all-cells-1" defer></script>
+    <script src="/community.js?v=cell-manage-1" defer></script>
   </body>
 </html>

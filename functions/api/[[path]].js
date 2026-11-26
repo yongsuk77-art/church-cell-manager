@@ -29,6 +29,7 @@ import {
   viewerCanAccessCell,
   viewerCanDeleteMembers,
   viewerCanManageUsers,
+  viewerCanManageCells,
   viewerCanUseMemos,
   viewerHasGlobalScope
 } from "../../lib/community-access.js";
@@ -3196,7 +3197,7 @@ const CELL_MOVE_MAX_MEMBERS = 500;
 const PROTECTED_CELL_IDS = new Set(["cell-newcomer", "cell-new-family", "cell-etc"]);
 
 function requireCellManagement(viewer) {
-  if (!viewerCanManageUsers(viewer)) {
+  if (!viewerCanManageCells(viewer)) {
     throw new HttpError("셀을 관리할 권한이 없습니다", 403, "CELL_MANAGEMENT_REQUIRED");
   }
 }
@@ -3335,7 +3336,7 @@ async function handleCells(request, env, path, viewerRole = ADMIN_ROLE, viewer =
     const cells = (rows.results || [])
       .filter((cell) => viewerCanAccessCell(viewer, cell.id))
       .map((cell) => ({ ...cell, protected: PROTECTED_CELL_IDS.has(cell.id) || Boolean(cell.isSystem) }));
-    return json({ cells, canManage: viewerCanManageUsers(viewer) });
+    return json({ cells, canManage: viewerCanManageCells(viewer) });
   }
 
   if (request.method === "POST" && !cellId) {
