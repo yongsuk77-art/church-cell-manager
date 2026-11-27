@@ -127,6 +127,72 @@ test("clearing a photo via PATCH archives it, and other-cell leaders cannot see 
   }
 });
 
+test("deleting an archived photo removes the history row and its R2 object", async () => {
+  const sqlite = createDatabase();
+  const r2 = createR2();
+  const env = createEnv(sqlite, r2);
+  try {
+    const owner = await readViewerById(env, "owner", DEFAULT_CHURCH_ID);
+    const cells = sqlite.prepare(
+      "SELECT id FROM cells WHERE church_id = ? ORDER BY sort_order, name"
+    ).all(DEFAULT_CHURCH_ID);
+    insertMember(sqlite, "photo-member", cells[0].id, "사진성도");
+
+    const first = await uploadPhoto(env, owner, "photo-member", "first.png", "first-photo-bytes");
+    const firstKey = (await first.json()).photoKey;
+    const second = await uploadPhoto(env, owner, "photo-member", "second.png", "second-photo-bytes");
+    const secondKey = (await second.json()).photoKey;
+
+    let list = await callApi(env, ["members", "photo-member", "photos"], "GET", undefined, owner);
+    const photos = (await list.json()).photos;
+    assert.equal(photos.length, 1);
+    assert.equal(photos[0].photoKey, firstKey);
+
+    // 다른 셀 리더는 이전 사진을 삭제할 수 없다.
+    const joinResponse = await callApi(env, ["public", "join"], "POST", {
+      churchId: DEFAULT_CHURCH_ID,
+      username: "photo.deleter",
+      displayName: "Photo Deleter",
+      password: USER_PASSWORD
+    }, null);
+    assert.equal(joinResponse.status, 201);
+    const user = sqlite.prepare("SELECT id FROM app_users WHERE username = 'photo.deleter'").get();
+    const approval = await callApi(env, ["community", "users", user.id], "PATCH", {
+      status: "active",
+      role: "cell_leader",
+      canViewSensitive: true,
+      canEdit: true,
+      cellIds: [cells[1].id]
+    }, owner);
+    assert.equal(approval.status, 200);
+    const leader = await readViewerById(env, user.id, DEFAULT_CHURCH_ID);
+    const deniedDelete = await callApi(env, ["members", "photo-member", "photos", photos[0].id], "DELETE", undefined, leader);
+    assert.equal(deniedDelete.status, 403);
+    assert.ok(r2.store.has(firstKey), "denied delete must not touch R2");
+
+    const removed = await callApi(env, ["members", "photo-member", "photos", photos[0].id], "DELETE", undefined, owner);
+    assert.equal(removed.status, 200);
+    assert.equal((await removed.json()).ok, true);
+
+    list = await callApi(env, ["members", "photo-member", "photos"], "GET", undefined, owner);
+    assert.deepEqual((await list.json()).photos, []);
+    assert.ok(!r2.store.has(firstKey), "deleted archived photo object must leave R2");
+    assert.ok(r2.store.has(secondKey), "current photo object must stay");
+    assert.equal(memberPhotoKey(sqlite, "photo-member"), secondKey);
+
+    const replay = await callApi(env, ["members", "photo-member", "photos", photos[0].id], "DELETE", undefined, owner);
+    assert.equal(replay.status, 404);
+    assert.equal((await replay.json()).code, "PHOTO_HISTORY_NOT_FOUND");
+
+    assert.equal(
+      sqlite.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = 'member.photo.history.delete'").get().count,
+      1
+    );
+  } finally {
+    sqlite.close();
+  }
+});
+
 test("photo upload and listing keep working when the history table is missing", async () => {
   const sqlite = createDatabase();
   sqlite.exec("DROP TABLE member_photo_history");
@@ -151,6 +217,10 @@ test("photo upload and listing keep working when the history table is missing", 
     }, owner);
     assert.equal(restore.status, 503);
     assert.equal((await restore.json()).code, "PHOTO_HISTORY_UNAVAILABLE");
+
+    const remove = await callApi(env, ["members", "photo-member", "photos", "anything"], "DELETE", undefined, owner);
+    assert.equal(remove.status, 503);
+    assert.equal((await remove.json()).code, "PHOTO_HISTORY_UNAVAILABLE");
   } finally {
     sqlite.close();
   }
@@ -219,6 +289,10 @@ function createR2() {
           headers.set("Content-Type", item.contentType);
         }
       };
+    },
+    async delete(keyOrKeys) {
+      const keys = Array.isArray(keyOrKeys) ? keyOrKeys : [keyOrKeys];
+      for (const key of keys) store.delete(key);
     }
   };
 }

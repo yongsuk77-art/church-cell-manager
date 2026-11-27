@@ -296,7 +296,9 @@ async function getBootstrap(env, viewer) {
       ? (visits.results || []).filter((visit) => memberIds.has(visit.memberId)).map((visit) => maskVisitForViewer(visit, viewer))
       : [],
     careTasks: (careTasks.results || []).filter((task) => memberIds.has(task.memberId)).map(normalizeCareTaskRow).map((task) => maskTaskForViewer(task, viewer)),
-    prayerTopics: (prayerTopics.results || []).filter((topic) => memberIds.has(topic.memberId)).map(normalizePrayerTopicRow).map((topic) => maskPrayerForViewer(topic, viewer)),
+    prayerTopics: viewer.role === "owner"
+      ? (prayerTopics.results || []).filter((topic) => memberIds.has(topic.memberId)).map(normalizePrayerTopicRow).map((topic) => maskPrayerForViewer(topic, viewer))
+      : [],
     notes: canUseMemos ? notes : [],
     noteCategories: canUseMemos ? noteCategories : []
   });
@@ -734,6 +736,7 @@ function normalizeCellRow(row) {
 }
 
 async function handleNoteCategories(request, env, path, viewerRole, viewer = null) {
+  requireMemoOwnerForSession(viewer);
   const principal = await requireMemoAccess(
     request,
     env,
@@ -1033,6 +1036,7 @@ function databaseErrorIncludes(error, marker) {
 }
 
 async function handleNotes(request, env, path, viewerRole, viewer = null) {
+  requireMemoOwnerForSession(viewer);
   const attachmentMutation = path[2] === "attachments" && request.method !== "GET";
   const scopes = request.method === "GET"
     ? ["notes:read"]
@@ -2326,6 +2330,13 @@ function logNoteAttachmentEvent(event, stage, code, principal, details = {}) {
   else console.error(JSON.stringify(entry));
 }
 
+// 브라우저 세션에서 메모 접근은 소유자로 제한한다(휴대폰 앱의 토큰 접근은 viewer 없이 그대로 동작).
+function requireMemoOwnerForSession(viewer) {
+  if (viewer && viewer.role !== "owner") {
+    throw new HttpError("메모는 소유자만 사용할 수 있습니다", 403, "MEMO_OWNER_ONLY");
+  }
+}
+
 async function requireMemoAccess(request, env, viewerRole, scopes) {
   if (viewerRole === ADMIN_ROLE) return { kind: "admin", scopes: [...scopes] };
   const requiredScopes = Array.isArray(scopes) ? scopes : [scopes];
@@ -3020,12 +3031,15 @@ async function getDashboard(env, viewer) {
     }))
     .filter((task) => task.member.id);
 
-  const urgentPrayers = (prayersResult.results || [])
-    .filter((topic) => memberIds.has(topic.memberId))
-    .map(normalizePrayerTopicRow)
-    .map((topic) => maskPrayerForViewer(topic, viewer))
-    .map((topic) => ({ ...topic, member: dashboardMember(memberById.get(topic.memberId)) }))
-    .filter((topic) => topic.member.id);
+  // 기도제목은 소유자만 본다.
+  const urgentPrayers = viewer.role === "owner"
+    ? (prayersResult.results || [])
+      .filter((topic) => memberIds.has(topic.memberId))
+      .map(normalizePrayerTopicRow)
+      .map((topic) => maskPrayerForViewer(topic, viewer))
+      .map((topic) => ({ ...topic, member: dashboardMember(memberById.get(topic.memberId)) }))
+      .filter((topic) => topic.member.id)
+    : [];
 
   const attentionMemberIds = new Set([
     ...newFamilies.map((member) => member.id),
@@ -3150,7 +3164,8 @@ async function getMemberTimeline(env, memberId, viewer) {
     });
   }
 
-  for (const row of prayers.results || []) {
+  // 기도제목 이벤트는 소유자에게만 노출한다.
+  for (const row of viewer.role === "owner" ? prayers.results || [] : []) {
     const topic = maskPrayerForViewer(normalizePrayerTopicRow(row), viewer);
     const eventAt = topic.status === "answered"
       ? topic.answeredAt || topic.updatedAt
@@ -3595,6 +3610,12 @@ async function handleMembers(request, env, path, viewerRole = ADMIN_ROLE, viewer
     return restoreMemberPhoto(request, env, id);
   }
 
+  if (request.method === "DELETE" && path[2] === "photos" && path[3] && path.length === 4) {
+    requireViewerEdit(viewer);
+    await assertViewerMemberAccess(env, viewer, id);
+    return deleteMemberPhotoHistory(request, env, id, path[3]);
+  }
+
   if (request.method === "DELETE" && path.length === 2) {
     requireViewerEdit(viewer);
     if (!viewerCanDeleteMembers(viewer)) throw new HttpError("Member delete access is required", 403);
@@ -3617,16 +3638,25 @@ async function handleMembers(request, env, path, viewerRole = ADMIN_ROLE, viewer
 }
 
 function scopedMemberBody(value, previous, viewer) {
-  if (viewer?.canViewSensitive || viewer?.role === "owner") return value;
-  return {
-    ...value,
-    phone: previous?.phone || "",
-    homePhone: previous?.homePhone || "",
-    birth: previous?.birth || "",
-    address: previous?.address || "",
-    memo: previous?.memo || "",
-    prayerRequests: previous?.prayerRequests || ""
-  };
+  let body = value;
+  if (!(viewer?.canViewSensitive || viewer?.role === "owner")) {
+    body = {
+      ...body,
+      phone: previous?.phone || "",
+      homePhone: previous?.homePhone || "",
+      birth: previous?.birth || "",
+      address: previous?.address || ""
+    };
+  }
+  if (viewer?.role !== "owner") {
+    // 메모·기도제목은 소유자만 다루므로 저장된 값을 그대로 보존한다(다른 계정의 저장으로 지워지지 않게).
+    body = {
+      ...body,
+      memo: previous?.memo || "",
+      prayerRequests: previous?.prayerRequests || ""
+    };
+  }
+  return body;
 }
 
 async function handleCareTasks(request, env, path, viewer = ownerViewer()) {
@@ -3711,8 +3741,14 @@ async function handleCareTasks(request, env, path, viewer = ownerViewer()) {
 async function handlePrayerTopics(request, env, path, viewer = ownerViewer()) {
   const id = clean(path[1]);
 
+  // 기도제목은 소유자만 볼 수 있다. 다른 계정의 목록 조회에는 빈 결과를 돌려준다.
+  requireViewer(viewer);
+  if (viewer.role !== "owner") {
+    if (request.method === "GET" && path.length === 1) return json({ prayerTopics: [] });
+    throw new HttpError("Prayer topics are restricted to the owner", 403, "PRAYER_OWNER_ONLY");
+  }
+
   if (request.method === "GET" && path.length === 1) {
-    requireViewer(viewer);
     const memberId = clean(new URL(request.url).searchParams.get("memberId"));
     if (memberId) await assertViewerMemberAccess(env, viewer, memberId);
     const query = memberId
@@ -4407,6 +4443,27 @@ async function restoreMemberPhoto(request, env, memberId) {
   ]);
   await audit(env, request, "member.photo.restore", "member", memberId, "", { historyId, photoKey: entry.photoKey });
   return json({ photoKey: entry.photoKey, photoUrl: `/api/photos/${encodeURIComponent(entry.photoKey)}` });
+}
+
+// 이전 사진 한 장을 삭제한다. 기록 행을 지우고, 현재 사진으로 사용 중이지 않은
+// R2 파일도 함께 제거한다(현재 사진과 같은 키인 경우 파일은 남겨둔다).
+async function deleteMemberPhotoHistory(request, env, memberId, historyId) {
+  if (!(await memberPhotoHistoryEnabled(env))) {
+    return json({ error: "사진 기록을 사용할 수 없습니다", code: "PHOTO_HISTORY_UNAVAILABLE" }, 503);
+  }
+  const id = clean(historyId);
+  if (!id) return json({ error: "historyId is required" }, 400);
+  const entry = await env.DB.prepare(
+    "SELECT id, photo_key AS photoKey FROM member_photo_history WHERE id = ? AND member_id = ?"
+  ).bind(id, memberId).first();
+  if (!entry) return json({ error: "삭제할 사진을 찾을 수 없습니다", code: "PHOTO_HISTORY_NOT_FOUND" }, 404);
+  await env.DB.prepare("DELETE FROM member_photo_history WHERE id = ?").bind(id).run();
+  const current = await getMember(env, memberId);
+  if (current?.photoKey !== entry.photoKey && env.PHOTOS?.delete) {
+    await env.PHOTOS.delete(entry.photoKey).catch(() => {});
+  }
+  await audit(env, request, "member.photo.history.delete", "member", memberId, { photoKey: entry.photoKey }, "");
+  return json({ ok: true, historyId: id });
 }
 
 async function uploadMemberPhoto(request, env, memberId) {

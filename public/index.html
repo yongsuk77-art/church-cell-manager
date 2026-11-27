@@ -30,7 +30,7 @@
     <link rel="icon" href="/favicon.png?v=community-icon-2" type="image/png" sizes="512x512">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=community-icon-2">
     <link rel="manifest" href="/manifest.webmanifest?v=pwa-1">
-    <link rel="stylesheet" href="./styles.css?v=cell-manage-1">
+    <link rel="stylesheet" href="./styles.css?v=owner-private-1">
   </head>
   <body>
     <div class="app-shell">
@@ -400,6 +400,10 @@
                 <input id="memberLongAbsent" type="checkbox">
                 <span>장기결석자</span>
               </label>
+              <label class="check-field long-absent-toggle new-believer-toggle" title="체크하면 등록일을 입력합니다. 등록일로부터 6개월간 자동 표시">
+                <input id="memberNewBeliever" type="checkbox">
+                <span>새신자</span>
+              </label>
               <button class="icon-button text-button subtle hidden" id="restoreBtn" type="button">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M3 12a9 9 0 1 0 3-6.7M3 4v6h6"></path>
@@ -731,6 +735,31 @@
       </form>
     </div>
 
+    <div class="modal-backdrop hidden" id="newBelieverModal" aria-hidden="true">
+      <form id="newBelieverForm" class="cell-dialog">
+        <div class="settings-head">
+          <div>
+            <p class="eyebrow">새신자 관리</p>
+            <h2 id="newBelieverTitle">새신자 등록일</h2>
+          </div>
+          <button class="icon-button text-button subtle" id="newBelieverCloseBtn" type="button" title="닫기" aria-label="닫기">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12"></path>
+            </svg>
+            <span>닫기</span>
+          </button>
+        </div>
+        <div class="cell-dialog-fields">
+          <label>교회등록일<input id="newBelieverDate" type="date"></label>
+          <p class="field-hint">등록일로부터 6개월 동안 새신자 표시가 자동으로 유지됩니다.</p>
+        </div>
+        <div class="cell-dialog-actions">
+          <button class="icon-button text-button subtle" id="newBelieverClearBtn" type="button">등록일 삭제</button>
+          <button class="icon-button text-button primary" id="newBelieverSaveBtn" type="submit">확인</button>
+        </div>
+      </form>
+    </div>
+
     <div class="modal-backdrop hidden" id="cellSettingsModal" aria-hidden="true">
       <form id="cellSettingsForm" class="cell-dialog">
         <div class="settings-head">
@@ -998,6 +1027,6 @@
     <div id="toast" class="toast" role="status"></div>
     <script src="./member-details.js?v=member-details-4"></script>
     <script src="./pwa.js?v=pwa-1"></script>
-    <script src="./app.js?v=cell-manage-1"></script>
+    <script src="./app.js?v=owner-private-1"></script>
   </body>
 </html>

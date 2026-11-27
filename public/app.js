@@ -170,7 +170,7 @@ function bindElements() {
     "memberForm", "formMode", "formTitle", "backToListBtn", "basicInfoJumpBtn", "contactMemberBtn", "contactMemberActions", "contactCallLink", "contactSmsLink", "bottomBackToListBtn", "closePanelBtn", "photoPreview", "photoHistory", "photoHistoryList", "profileDetails", "openVisitRecordBtn", "openMemberMemosBtn", "memberWordBtn", "memberPrintBtn",
     "quickCellMovePanel", "quickCellMove", "quickCellMoveBtn",
     "photoInput", "memberName", "memberTitle", "memberCell",
-    "memberRole", "memberBaptismStatus", "memberPhone", "memberHomePhone", "memberBirth", "memberBirthCalendar", "memberRegisteredAt", "memberRegisteredAtPicker", "memberRegisteredAtPickerBtn", "memberAge", "memberCalendar", "memberAddress", "memberLongAbsent", "memberMemo", "memberPrayer",
+    "memberRole", "memberBaptismStatus", "memberPhone", "memberHomePhone", "memberBirth", "memberBirthCalendar", "memberRegisteredAt", "memberRegisteredAtPicker", "memberRegisteredAtPickerBtn", "memberAge", "memberCalendar", "memberAddress", "memberLongAbsent", "memberNewBeliever", "memberMemo", "memberPrayer",
     "taskSection", "taskCount", "taskDueDate", "taskAssignee", "taskTitle", "taskNote", "taskSaveBtn", "taskCancelBtn", "taskList",
     "prayerSection", "prayerCount", "prayerContent", "prayerAnswerField", "prayerAnswerNote", "prayerUrgent", "prayerSaveBtn", "prayerCancelBtn", "prayerFilters", "prayerList",
     "timelineSection", "timelineCount", "timelineRefreshBtn", "timelineFilters", "timelineList",
@@ -178,6 +178,7 @@ function bindElements() {
     "visitType", "visitAlarmFields", "visitAlarmDate", "visitAlarmTime", "visitSummary", "addVisitBtn", "visitSubmitLabel", "cancelVisitEditBtn", "deleteVisitEditBtn", "visitMemberSummary", "visitTrashToggleBtn", "visitListToggleBtn", "visitList", "visitSection",
     "alarmCenter", "alarmBellBtn", "alarmCount", "alarmPanel", "alarmCloseBtn", "alarmList",
     "addCellBtn", "addCellModal", "addCellForm", "addCellName", "addCellMeta", "addCellGender", "addCellCloseBtn", "addCellSaveBtn",
+    "newBelieverModal", "newBelieverForm", "newBelieverDate", "newBelieverTitle", "newBelieverCloseBtn", "newBelieverClearBtn",
     "cellSettingsBtn", "cellSettingsModal", "cellSettingsForm", "cellSettingsTitle", "cellSettingsName", "cellSettingsMeta", "cellSettingsGender", "cellSettingsCloseBtn", "cellSettingsSaveBtn", "cellSettingsDeleteBtn",
     "cellMoveUpBtn", "cellMoveDownBtn", "cellOrderPositionHint",
     "reorganizeToggleBtn", "reorganizeBar", "reorganizeCount", "reorganizeTarget", "reorganizeSelectAllBtn", "reorganizeClearBtn", "reorganizeMoveBtn", "reorganizeExitBtn",
@@ -399,8 +400,16 @@ function bindEvents() {
   el.memberRegisteredAt.addEventListener("change", formatRegisteredAtField);
   el.memberRegisteredAtPicker.addEventListener("change", () => {
     el.memberRegisteredAt.value = el.memberRegisteredAtPicker.value;
+    syncNewBelieverCheckbox();
   });
   el.memberRegisteredAtPickerBtn.addEventListener("click", openRegisteredAtPicker);
+  el.memberNewBeliever.addEventListener("change", handleNewBelieverToggle);
+  el.newBelieverForm.addEventListener("submit", handleNewBelieverSave);
+  el.newBelieverCloseBtn.addEventListener("click", closeNewBelieverModal);
+  el.newBelieverClearBtn.addEventListener("click", clearNewBelieverRegistration);
+  el.newBelieverModal.addEventListener("click", (event) => {
+    if (event.target === el.newBelieverModal) closeNewBelieverModal();
+  });
   el.archiveBtn.addEventListener("click", archiveSelected);
   el.restoreBtn.addEventListener("click", restoreSelected);
   el.deleteBtn.addEventListener("click", deleteSelected);
@@ -975,10 +984,13 @@ function renderPhotoHistory(member) {
   }
   el.photoHistory.classList.remove("hidden");
   el.photoHistoryList.innerHTML = photos.map((photo) => `
-    <button class="photo-history-item" type="button" data-photo-history="${escapeAttribute(photo.id)}" title="이 사진으로 되돌리기">
-      <img src="${escapeAttribute(photo.photoUrl)}" alt="이전 사진 ${escapeAttribute(photoHistoryLabel(photo.replacedAt))}" loading="lazy">
-      <span>${photoHistoryLabel(photo.replacedAt)}</span>
-    </button>`).join("");
+    <div class="photo-history-item">
+      <button class="photo-history-restore" type="button" data-photo-history="${escapeAttribute(photo.id)}" title="이 사진으로 되돌리기">
+        <img src="${escapeAttribute(photo.photoUrl)}" alt="이전 사진 ${escapeAttribute(photoHistoryLabel(photo.replacedAt))}" loading="lazy">
+        <span>${photoHistoryLabel(photo.replacedAt)}</span>
+      </button>
+      <button class="photo-history-remove" type="button" data-photo-history-delete="${escapeAttribute(photo.id)}" title="이 사진 삭제" aria-label="이전 사진 삭제">&times;</button>
+    </div>`).join("");
 }
 
 async function loadPhotoHistory(memberId) {
@@ -998,6 +1010,11 @@ async function loadPhotoHistory(memberId) {
 }
 
 async function handlePhotoHistoryClick(event) {
+  const deleteButton = closestElement(event.target, "[data-photo-history-delete]");
+  if (deleteButton) {
+    await deletePhotoHistoryItem(deleteButton);
+    return;
+  }
   const button = closestElement(event.target, "[data-photo-history]");
   if (!button || button.disabled) return;
   const member = selectedMember();
@@ -1026,6 +1043,32 @@ async function handlePhotoHistoryClick(event) {
   } catch (error) {
     button.disabled = false;
     toast(error?.message || "사진을 되돌리지 못했습니다");
+  }
+}
+
+async function deletePhotoHistoryItem(button) {
+  if (button.disabled) return;
+  const member = selectedMember();
+  if (!member || !state.apiOnline || !state.viewer?.canEdit) return;
+  const historyId = button.dataset.photoHistoryDelete || "";
+  if (!historyId) return;
+  if (!confirm("사진을 삭제하시겠습니까?\n삭제한 이전 사진은 되돌릴 수 없습니다.")) return;
+  button.disabled = true;
+  try {
+    const response = await writeFetch(`/api/members/${encodeURIComponent(member.id)}/photos/${encodeURIComponent(historyId)}`, {
+      method: "DELETE"
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "사진을 삭제하지 못했습니다");
+    const cached = photoHistoryCache.get(member.id);
+    if (cached) cached.photos = (cached.photos || []).filter((photo) => photo.id !== historyId);
+    persist();
+    renderPhotoHistory(member);
+    toast("이전 사진을 삭제했습니다");
+    await loadPhotoHistory(member.id);
+  } catch (error) {
+    button.disabled = false;
+    toast(error?.message || "사진을 삭제하지 못했습니다");
   }
 }
 
@@ -1385,8 +1428,11 @@ function renderViewerAccess() {
   el.restoreBtn.classList.toggle("access-hidden", !viewer.canEdit);
   el.deleteBtn.classList.toggle("access-hidden", !viewer.canEdit || !["owner", "pastor"].includes(viewer.role));
   el.taskSection.classList.toggle("readonly-section", !viewer.canEdit);
-  el.prayerSection.classList.toggle("hidden", !viewer.canViewSensitive);
   const isOwnerViewer = viewer.role === "owner";
+  el.prayerSection.classList.toggle("hidden", !isOwnerViewer);
+  el.memberMemo.closest("label")?.classList.toggle("hidden", !isOwnerViewer);
+  el.memberPrayer.closest("label")?.classList.toggle("hidden", !isOwnerViewer);
+  el.openMemberMemosBtn.classList.toggle("hidden", !viewer.canUseMemos);
   el.openVisitRecordBtn.classList.toggle("hidden", !isOwnerViewer);
   el.visitDatesBtn.classList.toggle("hidden", !isOwnerViewer);
   el.visitSection.classList.toggle("hidden", !isOwnerViewer);
@@ -2083,6 +2129,7 @@ function renderDetail() {
   el.memberBirthCalendar.value = birth.marker === "\uC74C" ? "lunar" : "solar";
   el.memberRegisteredAt.value = formatDateInputValue(member.registeredAt || "");
   el.memberRegisteredAtPicker.value = parseDateValue(el.memberRegisteredAt.value) ? el.memberRegisteredAt.value : "";
+  el.memberNewBeliever.checked = isNewMember(member);
   el.memberAge.value = birth.date ? ageLabel(birth.date) : (birth.age ? birth.age + "\uC138" : "");
   renderLunarMarker(birth.marker);
   el.memberAddress.value = member.address || "";
@@ -5544,6 +5591,7 @@ function formatBirthDateInput(value) {
 function formatRegisteredAtField() {
   el.memberRegisteredAt.value = formatDateInputValue(el.memberRegisteredAt.value);
   el.memberRegisteredAtPicker.value = parseDateValue(el.memberRegisteredAt.value) ? el.memberRegisteredAt.value : "";
+  syncNewBelieverCheckbox();
 }
 
 function formatDateInputValue(value) {
@@ -5563,6 +5611,69 @@ function openRegisteredAtPicker() {
   el.memberRegisteredAtPicker.click();
 }
 
+// 새신자 표시는 등록일 기반 자동(6개월). 체크박스는 등록일 입력 팝업으로 진입한다.
+function syncNewBelieverCheckbox() {
+  el.memberNewBeliever.checked = isNewMember({ registeredAt: el.memberRegisteredAt.value });
+}
+
+function setRegisteredAtField(value) {
+  const normalized = formatDateInputValue(value || "");
+  el.memberRegisteredAt.value = parseDateValue(normalized) ? normalized : "";
+  el.memberRegisteredAtPicker.value = el.memberRegisteredAt.value;
+  syncNewBelieverCheckbox();
+}
+
+function handleNewBelieverToggle() {
+  if (el.memberNewBeliever.checked) {
+    openNewBelieverModal();
+    return;
+  }
+  if (parseDateValue(el.memberRegisteredAt.value) &&
+      !confirm("새신자 표시를 해제할까요?\n교회등록일도 함께 비워집니다.")) {
+    el.memberNewBeliever.checked = true;
+    return;
+  }
+  setRegisteredAtField("");
+  toast("새신자 표시를 해제했습니다. 저장하면 반영됩니다");
+}
+
+function openNewBelieverModal() {
+  const member = selectedMember();
+  el.newBelieverTitle.textContent = member?.name ? `${member.name} · 새신자 등록일` : "새신자 등록일";
+  el.newBelieverDate.value = parseDateValue(el.memberRegisteredAt.value)
+    ? formatDateInputValue(el.memberRegisteredAt.value)
+    : localDateString(new Date());
+  el.newBelieverModal.classList.remove("hidden");
+  el.newBelieverModal.setAttribute("aria-hidden", "false");
+  el.newBelieverDate.focus();
+}
+
+function closeNewBelieverModal() {
+  el.newBelieverModal.classList.add("hidden");
+  el.newBelieverModal.setAttribute("aria-hidden", "true");
+  syncNewBelieverCheckbox();
+}
+
+function handleNewBelieverSave(event) {
+  event.preventDefault();
+  const value = formatDateInputValue(el.newBelieverDate.value || "");
+  if (!parseDateValue(value)) {
+    toast("등록일을 선택해 주세요");
+    return;
+  }
+  setRegisteredAtField(value);
+  closeNewBelieverModal();
+  toast(isNewMember({ registeredAt: value })
+    ? "새신자 등록일을 입력했습니다. 저장을 누르면 반영됩니다"
+    : "6개월이 지난 등록일이라 새신자 표시는 뜨지 않습니다");
+}
+
+function clearNewBelieverRegistration() {
+  setRegisteredAtField("");
+  closeNewBelieverModal();
+  toast("교회등록일을 비웠습니다. 저장을 누르면 반영됩니다");
+}
+
 function ageLabel(dateValue) {
   const age = calculateAge(dateValue);
   return Number.isFinite(age) ? age + "\uC138" : "";
@@ -5575,9 +5686,9 @@ function isNewMember(member) {
   const todayDate = parseDateValue(localDateString(new Date()));
   if (!todayDate || registeredDate > todayDate) return false;
 
-  const oneYearLater = new Date(registeredDate);
-  oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
-  return todayDate < oneYearLater;
+  const halfYearLater = new Date(registeredDate);
+  halfYearLater.setMonth(halfYearLater.getMonth() + 6);
+  return todayDate < halfYearLater;
 }
 
 function calculateAge(dateValue) {

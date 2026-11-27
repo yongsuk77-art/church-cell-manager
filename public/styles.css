@@ -859,6 +859,14 @@ label.check-field input {
   height: 16px;
 }
 
+.new-believer-toggle {
+  border-color: #bcd9bd;
+}
+
+.new-believer-toggle input {
+  accent-color: #2e7d32;
+}
+
 .photo-actions {
   display: grid;
   gap: 8px;
@@ -998,6 +1006,10 @@ label.check-field input {
 }
 
 .photo-history-item {
+  position: relative;
+}
+
+.photo-history-restore {
   display: grid;
   gap: 4px;
   justify-items: center;
@@ -1008,13 +1020,38 @@ label.check-field input {
   cursor: pointer;
 }
 
-.photo-history-item:hover:not(:disabled) {
+.photo-history-restore:hover:not(:disabled) {
   border-color: var(--primary);
 }
 
-.photo-history-item:disabled {
+.photo-history-restore:disabled {
   opacity: 0.6;
   cursor: wait;
+}
+
+.photo-history-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
+}
+
+.photo-history-remove:hover {
+  border-color: #d33;
+  background: #d33;
+  color: #fff;
 }
 
 .photo-history-item img {
