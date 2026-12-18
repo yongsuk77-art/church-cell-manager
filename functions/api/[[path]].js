@@ -32,7 +32,9 @@ import {
   viewerCanManageCells,
   viewerCanUseMemos,
   viewerHasGlobalScope,
-  viewerHasRestrictedProfile
+  viewerHasRestrictedProfile,
+  viewerCanRecordPastoral,
+  viewerCanViewOtherCells
 } from "../../lib/community-access.js";
 const PHOTO_VERSION = "20260704-photo-fix-2";
 const DEFAULT_COMMUNITY_TITLE = "청년공동체 목양웹";
@@ -155,6 +157,9 @@ export async function onRequest(context) {
     }
     if (path[0] === "community") {
       return await handleCommunityApi({ request: authenticatedRequest, env, path, viewer });
+    }
+    if (path[0] === "account" && path[1] === "change-password" && request.method === "POST") {
+      return await changeOwnPassword(request, env, viewer);
     }
     if (path[0] === "auth") {
       requireOwner(viewer);
@@ -283,9 +288,15 @@ async function getBootstrap(env, viewer) {
     listNotes(env, viewer.churchId),
     listNoteCategories(env, viewer.churchId)
   ]);
-  const visibleMembers = filterMembersForViewer(members.results || [], viewer);
-  const memberIds = new Set(visibleMembers.map((member) => member.id));
-  const visibleCells = (cells.results || []).filter((cell) => viewerCanAccessCell(viewer, cell.id));
+  const seesOtherCells = viewerCanViewOtherCells(viewer) && !viewerHasGlobalScope(viewer);
+  const visibleMembers = seesOtherCells
+    ? (members.results || [])
+    : filterMembersForViewer(members.results || [], viewer);
+  const scopedMembers = visibleMembers.filter((member) => viewerCanAccessCell(viewer, member.cellId));
+  const memberIds = new Set(scopedMembers.map((member) => member.id));
+  const visibleCells = seesOtherCells
+    ? (cells.results || [])
+    : (cells.results || []).filter((cell) => viewerCanAccessCell(viewer, cell.id));
   const canUseMemos = viewerCanUseMemos(viewer);
   return json({
     viewerRole: viewer.role === "owner" || viewer.role === "pastor" ? ADMIN_ROLE : viewer.role,
@@ -293,11 +304,11 @@ async function getBootstrap(env, viewer) {
     settings,
     cells: visibleCells,
     members: cellsWithPhotoUrls(visibleMembers.map((member) => maskMemberForViewer(member, viewer))),
-    visits: viewer.role === "owner"
+    visits: viewerCanRecordPastoral(viewer)
       ? (visits.results || []).filter((visit) => memberIds.has(visit.memberId)).map((visit) => maskVisitForViewer(visit, viewer))
       : [],
     careTasks: (careTasks.results || []).filter((task) => memberIds.has(task.memberId)).map(normalizeCareTaskRow).map((task) => maskTaskForViewer(task, viewer)),
-    prayerTopics: viewer.role === "owner"
+    prayerTopics: viewerCanRecordPastoral(viewer)
       ? (prayerTopics.results || []).filter((topic) => memberIds.has(topic.memberId)).map(normalizePrayerTopicRow).map((topic) => maskPrayerForViewer(topic, viewer))
       : [],
     notes: canUseMemos ? notes : [],
@@ -2561,6 +2572,43 @@ async function saveAdminPassword(env, password, action, after = {}, expectedCred
   return updatedAt;
 }
 
+async function changeOwnPassword(request, env, viewer) {
+  // 로그인한 계정 자신이 현재 비밀번호를 알고 있을 때 자기 비밀번호를 바꾸고 초기(강제 변경) 상태를 해제한다.
+  requireViewer(viewer);
+  if (viewer.role === "owner") {
+    return json({ error: "소유자 비밀번호는 설정 메뉴에서 변경하세요" }, 400);
+  }
+  const body = await safeJson(request);
+  const currentPassword = clean(body?.currentPassword);
+  const newPassword = clean(body?.newPassword);
+  if (!currentPassword || !newPassword) {
+    return json({ error: "현재 비밀번호와 새 비밀번호를 입력하세요" }, 400);
+  }
+  if (newPassword.length < PASSWORD_MIN_LENGTH) {
+    return json({ error: "새 비밀번호는 12자 이상으로 입력하세요" }, 400);
+  }
+  if (passwordByteLength(newPassword) > PASSWORD_MAX_BYTES) {
+    return json({ error: "새 비밀번호가 너무 깁니다" }, 400);
+  }
+  if (newPassword === currentPassword) {
+    return json({ error: "새 비밀번호는 현재 비밀번호와 다르게 입력하세요" }, 400);
+  }
+  const row = await env.DB.prepare(
+    "SELECT password_hash AS passwordHash FROM app_users WHERE id = ? AND status = 'active'"
+  ).bind(viewer.id).first();
+  if (!row?.passwordHash) return json({ error: "사용자 계정을 찾을 수 없습니다" }, 404);
+  if (!(await verifyPasswordHash(currentPassword, row.passwordHash))) {
+    return json({ error: "현재 비밀번호가 맞지 않습니다" }, 401);
+  }
+  const passwordHash = await createPasswordHash(newPassword);
+  const updatedAt = new Date().toISOString();
+  await env.DB.prepare(
+    "UPDATE app_users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?"
+  ).bind(passwordHash, updatedAt, viewer.id).run();
+  await audit(env, request, "user.password.update", "app_user", viewer.id, "", { updatedAt });
+  return json({ ok: true });
+}
+
 function conditionalAdminPasswordStatement(env, passwordHash, updatedAt, expectedCredential) {
   if (expectedCredential.source === "stored") {
     return env.DB.prepare(
@@ -3125,7 +3173,7 @@ async function getMemberTimeline(env, memberId, viewer) {
   const cellNames = new Map((cells.results || []).map((cell) => [cell.id, cell.name]));
   const events = [];
 
-  for (const rawVisit of viewer.role === "owner" ? visits.results || [] : []) {
+  for (const rawVisit of viewerCanRecordPastoral(viewer) ? visits.results || [] : []) {
     const visit = maskVisitForViewer(rawVisit, viewer);
     if (visitIsTrashed(visit.action)) continue;
     events.push({
@@ -3170,8 +3218,8 @@ async function getMemberTimeline(env, memberId, viewer) {
     });
   }
 
-  // 기도제목 이벤트는 소유자에게만 노출한다.
-  for (const row of viewer.role === "owner" ? prayers.results || [] : []) {
+  // 기도제목 이벤트는 소유자와 목양 기록 권한 셀장에게만 노출한다.
+  for (const row of viewerCanRecordPastoral(viewer) ? prayers.results || [] : []) {
     const topic = maskPrayerForViewer(normalizePrayerTopicRow(row), viewer);
     const eventAt = topic.status === "answered"
       ? topic.answeredAt || topic.updatedAt
@@ -3768,9 +3816,9 @@ async function handleCareTasks(request, env, path, viewer = ownerViewer()) {
 async function handlePrayerTopics(request, env, path, viewer = ownerViewer()) {
   const id = clean(path[1]);
 
-  // 기도제목은 소유자만 볼 수 있다. 다른 계정의 목록 조회에는 빈 결과를 돌려준다.
+  // 기도제목은 소유자와 "목양 기록" 권한이 있는 셀장만 본다(셀장은 자기 담당 셀만).
   requireViewer(viewer);
-  if (viewer.role !== "owner") {
+  if (!viewerCanRecordPastoral(viewer)) {
     if (request.method === "GET" && path.length === 1) return json({ prayerTopics: [] });
     throw new HttpError("Prayer topics are restricted to the owner", 403, "PRAYER_OWNER_ONLY");
   }
@@ -5638,8 +5686,9 @@ function requireSensitiveEdit(viewer) {
 }
 
 function requireVisitNoteOwner(viewer) {
+  // 심방 기록은 소유자와 "목양 기록" 권한이 있는 셀장만 다룬다(셀장은 자기 담당 셀만 — 개별 경로에서 성도 접근 검사를 거친다).
   requireViewer(viewer);
-  if (viewer.role !== "owner") {
+  if (!viewerCanRecordPastoral(viewer)) {
     throw new HttpError("Visit records are restricted to the owner", 403, "VISIT_OWNER_ONLY");
   }
 }

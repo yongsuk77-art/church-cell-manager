@@ -155,6 +155,8 @@ async function init() {
   state.selectedCellId = state.selectedCellId || state.cells[0]?.id || "";
   render();
   renderInstallBanner();
+  // 초기(공유) 비밀번호 계정은 첫 로그인에서 바로 변경하게 한다.
+  if (state.viewer?.mustChangePassword) openForcedPasswordChange();
   await loadDashboardData(false);
   if (openTodayPastoral) showDashboard();
   renderAlarmNotifications();
@@ -184,6 +186,7 @@ function bindElements() {
     "cellMoveUpBtn", "cellMoveDownBtn", "cellOrderPositionHint",
     "reorganizeToggleBtn", "reorganizeBar", "reorganizeCount", "reorganizeTarget", "reorganizeSelectAllBtn", "reorganizeClearBtn", "reorganizeMoveBtn", "reorganizeExitBtn",
     "installBanner", "installBannerText", "installBannerBtn", "installBannerCloseBtn",
+    "forcedPasswordModal", "forcedPasswordForm", "forcedCurrentPassword", "forcedNewPassword", "forcedConfirmPassword", "forcedLogoutBtn",
     "toast"
   ].forEach((id) => {
     el[id] = document.getElementById(id);
@@ -348,6 +351,8 @@ function bindEvents() {
   el.pwaInstallBtn.addEventListener("click", installPastoralApp);
   el.installBannerBtn.addEventListener("click", installPastoralAppFromBanner);
   el.installBannerCloseBtn.addEventListener("click", dismissInstallBanner);
+  el.forcedPasswordForm?.addEventListener("submit", submitForcedPasswordChange);
+  el.forcedLogoutBtn?.addEventListener("click", logoutFromForcedChange);
   el.webPushRegisterBtn.addEventListener("click", registerWebPushDevice);
   el.webPushTestBtn.addEventListener("click", sendWebPushTest);
   el.webPushUnregisterBtn.addEventListener("click", unregisterWebPushDevice);
@@ -480,7 +485,8 @@ async function loadState() {
       state.cells = data.cells;
       state.members = data.members || [];
       hydrateSeedPhotoUrls(state.members);
-      applyMemberDetails(state.members);
+      // 정적 세부 자료 보강은 조회자가 접근 가능한 셀의 성도에게만 한다(다른 셀 마스킹 필드 보호).
+      applyMemberDetails(state.members.filter((member) => viewerCanAccessMemberCell(member)));
       state.visits = data.visits || [];
       state.careTasks = data.careTasks || [];
       state.prayerTopics = data.prayerTopics || [];
@@ -1449,16 +1455,22 @@ function renderViewerAccess() {
   el.memberRegisteredAtField?.classList.toggle("hidden", basicProfile);
   el.memberNewBeliever.closest("label")?.classList.toggle("hidden", basicProfile);
   el.memberGenderField?.classList.toggle("hidden", !basicProfile);
+  // 다른 셀을 열람하는 셀장은 성도를 이동할 수 없다 (이관은 소유자가 처리).
+  if (el.quickCellMovePanel) {
+    el.quickCellMovePanel.classList.toggle("hidden", Boolean(viewer.canViewOtherCells) && !viewer.hasGlobalScope);
+  }
   const isOwnerViewer = viewer.role === "owner";
-  el.prayerSection.classList.toggle("hidden", !isOwnerViewer);
+  // 기도제목·심방 기록: 소유자 + "목양 기록" 권한 셀장(자기 담당 셀로 범위가 제한된다).
+  const canPastoral = isOwnerViewer || Boolean(viewer.canRecordPastoral);
+  el.prayerSection.classList.toggle("hidden", !canPastoral);
   el.memberMemo.closest("label")?.classList.toggle("hidden", !isOwnerViewer);
   el.memberPrayer.closest("label")?.classList.toggle("hidden", !isOwnerViewer);
   el.openMemberMemosBtn.classList.toggle("hidden", !viewer.canUseMemos);
-  el.openVisitRecordBtn.classList.toggle("hidden", !isOwnerViewer);
-  el.visitDatesBtn.classList.toggle("hidden", !isOwnerViewer);
-  el.visitSection.classList.toggle("hidden", !isOwnerViewer);
+  el.openVisitRecordBtn.classList.toggle("hidden", !canPastoral);
+  el.visitDatesBtn.classList.toggle("hidden", !canPastoral);
+  el.visitSection.classList.toggle("hidden", !canPastoral);
   const visitTimelineChip = el.timelineFilters?.querySelector('[data-timeline-filter="visit"]');
-  if (visitTimelineChip) visitTimelineChip.classList.toggle("hidden", !isOwnerViewer);
+  if (visitTimelineChip) visitTimelineChip.classList.toggle("hidden", !canPastoral);
 }
 
 function showDashboard() {
@@ -2124,6 +2136,7 @@ function renderDetail() {
 
   el.emptyDetail.classList.add("hidden");
   el.memberForm.classList.remove("hidden");
+  applyMemberViewMode(member);
   el.formMode.textContent = isDraftMember(member) ? "신규" : "상세";
   const returnButtonHtml = state.returnToAttendanceDate
     ? '<button class="detail-return-button" type="button" data-return-attendance>결석자명단으로</button>'
@@ -2199,7 +2212,7 @@ function startNewMember() {
   const member = {
     id: `new-${crypto.randomUUID()}`,
     localDraft: true,
-    cellId: state.selectedCellId,
+    cellId: firstAccessibleCellId(),
     name: "",
     title: "",
     role: "",
@@ -2400,6 +2413,65 @@ function viewerHasBasicProfileView() {
 function cellGenderLabel(member) {
   const cell = state.cells.find((item) => item.id === (member?.cellId || ""));
   return cell?.gender || "";
+}
+
+function viewerCanAccessMemberCell(member) {
+  const viewer = state.viewer || {};
+  if (!viewer.role || viewer.hasGlobalScope) return true;
+  return (viewer.accessibleCellIds || []).includes(member?.cellId);
+}
+
+function isOtherCellMemberView(member) {
+  // 다른 셀 기본 정보 뷰: 담당 셀이 아닌 성도는 이름·전화·생년월일·성별만 본다.
+  return Boolean(state.viewer?.canViewOtherCells) && !viewerCanAccessMemberCell(member);
+}
+
+function firstAccessibleCellId() {
+  const viewer = state.viewer || {};
+  if (viewer.hasGlobalScope || !viewer.canViewOtherCells) return state.selectedCellId;
+  const accessible = viewer.accessibleCellIds || [];
+  return accessible.includes(state.selectedCellId)
+    ? state.selectedCellId
+    : (accessible[0] || state.selectedCellId);
+}
+
+function applyMemberViewMode(member) {
+  // 다른 셀 성도: 관리 동작을 모두 숨기고 개인 필드는 읽기 전용으로 만든다.
+  const viewer = state.viewer || {};
+  const locked = isOtherCellMemberView(member);
+  const basicProfile = viewerHasBasicProfileView();
+  const canPastoral = viewer.role === "owner" || Boolean(viewer.canRecordPastoral);
+  const otherCellsLeader = Boolean(viewer.canViewOtherCells) && !viewer.hasGlobalScope;
+  [
+    "memberName", "memberTitle", "memberCell", "memberRole", "memberBaptismStatus",
+    "memberPhone", "memberHomePhone", "memberBirth", "memberBirthCalendar",
+    "memberRegisteredAt", "memberAddress", "memberMemo", "memberPrayer"
+  ].forEach((id) => {
+    if (el[id]) el[id].disabled = locked;
+  });
+  const hide = (node, hidden) => node?.classList?.toggle("hidden", hidden);
+  hide(el.memberForm.querySelector('button[type="submit"]'), locked);
+  hide(el.photoChangeBtn, locked || basicProfile);
+  hide(el.photoHistory, locked);
+  hide(el.quickCellMovePanel, locked || otherCellsLeader);
+  hide(el.openVisitRecordBtn, locked || !canPastoral);
+  hide(el.prayerSection, locked || !canPastoral);
+  hide(el.visitSection, locked || !canPastoral);
+  hide(el.taskSection, locked);
+  hide(el.archiveBtn, locked);
+  hide(el.restoreBtn, locked);
+  hide(el.deleteBtn?.closest("details"), locked);
+  hide(el.memberLongAbsent.closest("label"), locked);
+  hide(el.memberNewBeliever.closest("label"), locked || basicProfile);
+  hide(el.memberHomePhone.closest("label"), locked || basicProfile);
+  hide(el.memberBirth.closest("label"), locked || basicProfile);
+  hide(el.memberBirthCalendar.closest("label"), locked || basicProfile);
+  hide(el.memberAddress.closest("label"), locked || basicProfile);
+  hide(el.memberRegisteredAtField, locked || basicProfile);
+  hide(el.memberTitle.closest("label"), locked);
+  hide(el.memberRole.closest("label"), locked);
+  hide(el.memberBaptismStatus.closest("label"), locked);
+  hide(el.memberGenderField, (!locked && !basicProfile));
 }
 
 function handleMemberCardClick(memberId) {
@@ -3788,7 +3860,9 @@ function attendanceMembersForSelectedDate() {
 }
 
 function activeMembersForAttendance() {
-  return state.members
+  // 출석체크는 조회자가 담당하는 셀(셀장은 자기 셀) 성도 범위에서만 한다.
+  const scopedMembers = state.members.filter((member) => viewerCanAccessMemberCell(member));
+  return scopedMembers
     .filter((member) => !member.archivedAt && !member.trashedAt)
     .map((member) => ({
       ...member,
@@ -4526,6 +4600,65 @@ function dismissInstallBanner() {
     localStorage.setItem(INSTALL_BANNER_DISMISS_KEY, "1");
   } catch {}
   el.installBanner?.classList.add("hidden");
+}
+
+// 초기(공유) 비밀번호 계정: 첫 로그인에서 새 비밀번호로 바꾸기 전까지 앱을 쓰지 않는다.
+function openForcedPasswordChange() {
+  if (!el.forcedPasswordModal) return;
+  el.forcedPasswordModal.classList.remove("hidden");
+  el.forcedPasswordModal.setAttribute("aria-hidden", "false");
+  el.forcedCurrentPassword?.focus();
+}
+
+function closeForcedPasswordChange() {
+  el.forcedPasswordModal?.classList.add("hidden");
+  el.forcedPasswordModal?.setAttribute("aria-hidden", "true");
+}
+
+async function submitForcedPasswordChange(event) {
+  event.preventDefault();
+  const currentPassword = el.forcedCurrentPassword.value.trim();
+  const newPassword = el.forcedNewPassword.value.trim();
+  const confirmPassword = el.forcedConfirmPassword.value.trim();
+  if (!currentPassword || !newPassword || !confirmPassword) {
+    toast("비밀번호를 모두 입력하세요");
+    return;
+  }
+  if (newPassword.length < 12) {
+    toast("새 비밀번호는 12자 이상으로 입력하세요");
+    el.forcedNewPassword.focus();
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    toast("새 비밀번호가 서로 다릅니다");
+    el.forcedConfirmPassword.focus();
+    return;
+  }
+  const submitButton = el.forcedPasswordForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  try {
+    const response = await fetch("/api/account/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "비밀번호를 변경하지 못했습니다");
+    if (state.viewer) state.viewer.mustChangePassword = false;
+    closeForcedPasswordChange();
+    toast("비밀번호가 변경되었습니다");
+  } catch (error) {
+    toast(error.message || "비밀번호를 변경하지 못했습니다");
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+async function logoutFromForcedChange() {
+  try {
+    await fetch("/__auth/logout", { method: "POST" });
+  } catch { /* ignore */ }
+  window.location.href = "/__auth/login";
 }
 
 async function loadWebPushStatus(options = {}) {
