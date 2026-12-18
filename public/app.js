@@ -1428,6 +1428,8 @@ function renderViewerAccess() {
   const viewer = state.viewer || {};
   el.settingsBtn.classList.toggle("hidden", !viewer.canManageSettings);
   el.memoCenterBtn.classList.toggle("hidden", !viewer.canUseMemos);
+  // "오늘의 목양" 대시보드는 소유자 전용이다.
+  el.dashboardBtn.classList.toggle("hidden", viewer.role !== "owner");
   el.addMemberBtn.classList.toggle("hidden", !viewer.canEdit);
   el.attendanceSaveBtn.classList.toggle("hidden", !viewer.canEdit);
   el.addCellBtn.classList.toggle("hidden", !canManageCells());
@@ -1460,6 +1462,8 @@ function renderViewerAccess() {
 }
 
 function showDashboard() {
+  // "오늘의 목양"은 소유자만 연다 (알림 라우트로 들어오는 경우 포함).
+  if (state.viewer?.role !== "owner") return;
   el.dashboardModal.classList.remove("hidden");
   el.dashboardModal.setAttribute("aria-hidden", "false");
   renderDashboard();
@@ -1471,6 +1475,8 @@ function closeDashboard() {
 }
 
 async function loadDashboardData(showFeedback = false) {
+  // "오늘의 목양"은 소유자만 불러온다.
+  if (state.viewer && state.viewer.role !== "owner") return;
   if (!state.apiOnline) {
     if (showFeedback) toast("D1 연결 후 대시보드를 불러올 수 있습니다");
     return;

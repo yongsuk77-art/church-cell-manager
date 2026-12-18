@@ -83,10 +83,10 @@ test("visit history stays owner-only: leaders get empty visits and 403 on writes
     const leaderEvents = (await leaderTimeline.json()).events || [];
     assert.ok(!leaderEvents.some((event) => event.kind === "visit"));
 
+    // "오늘의 목양" 대시보드는 소유자 전용이라 리더는 403을 받는다.
     const leaderDashboard = await callApi(env, ["dashboard"], "GET", undefined, leader);
-    assert.equal(leaderDashboard.status, 200);
-    const leaderDashboardData = await leaderDashboard.json();
-    assert.deepEqual(leaderDashboardData.careGaps, []);
+    assert.equal(leaderDashboard.status, 403);
+    assert.equal((await leaderDashboard.json()).code, "OWNER_REQUIRED");
 
     const leaderCreate = await callApi(env, ["visit-notes"], "POST", {
       memberId: "privacy-member",

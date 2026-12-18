@@ -2890,6 +2890,8 @@ function timingSafeBytesEqual(a, b) {
 }
 async function getDashboard(env, viewer) {
   requireViewer(viewer);
+  // "오늘의 목양" 대시보드는 소유자만 볼 수 있다.
+  requireOwner(viewer);
   const today = koreaDateString();
   const taskHorizon = shiftDateString(today, 7);
   const careThreshold = shiftDateString(today, -90);

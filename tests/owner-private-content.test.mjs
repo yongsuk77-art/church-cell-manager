@@ -108,6 +108,39 @@ test("메모·심방·기도제목은 소유자만 보이고, 리더 저장 시 
   }
 });
 
+test("오늘의 목양 대시보드는 소유자만 볼 수 있다", async () => {
+  const sqlite = createDatabase();
+  const env = createEnv(sqlite);
+  try {
+    const owner = await readViewerById(env, "owner", DEFAULT_CHURCH_ID);
+    const cellId = cellIds(sqlite)[0];
+
+    // 관리 권한을 다 가진 리더라도 "오늘의 목양" 대시보드는 막힌다.
+    const created = await callApi(env, ["community", "users"], "POST", {
+      username: "dashboard-outsider",
+      displayName: "대시보드 비소유자",
+      password: USER_PASSWORD,
+      role: "cell_leader",
+      cellIds: [cellId],
+      canViewSensitive: true,
+      canEdit: true,
+      canManageCells: true
+    }, owner);
+    assert.equal(created.status, 201);
+    const leader = await readViewerById(env, (await created.json()).user.id, DEFAULT_CHURCH_ID);
+
+    const ownerDashboard = await callApi(env, ["dashboard"], "GET", undefined, owner);
+    assert.equal(ownerDashboard.status, 200);
+    assert.ok((await ownerDashboard.json()).summary);
+
+    const leaderDashboard = await callApi(env, ["dashboard"], "GET", undefined, leader);
+    assert.equal(leaderDashboard.status, 403);
+    assert.equal((await leaderDashboard.json()).code, "OWNER_REQUIRED");
+  } finally {
+    sqlite.close();
+  }
+});
+
 function insertMember(sqlite, id, cellId, name) {
   const now = new Date().toISOString();
   sqlite.prepare(
