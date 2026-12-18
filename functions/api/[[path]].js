@@ -31,7 +31,8 @@ import {
   viewerCanManageUsers,
   viewerCanManageCells,
   viewerCanUseMemos,
-  viewerHasGlobalScope
+  viewerHasGlobalScope,
+  viewerHasRestrictedProfile
 } from "../../lib/community-access.js";
 const PHOTO_VERSION = "20260704-photo-fix-2";
 const DEFAULT_COMMUNITY_TITLE = "청년공동체 목양웹";
@@ -2945,11 +2946,14 @@ async function getDashboard(env, viewer) {
     ).bind(viewer.churchId, viewer.churchId).all()
   ]);
 
-  const members = filterMembersForViewer(membersResult.results || [], viewer).map((member) => ({
-    ...maskMemberForViewer(member, viewer),
-    longAbsent: truthy(member.longAbsent),
-    photoUrl: member.photoKey ? `/api/photos/${encodeURIComponent(member.photoKey)}` : ""
-  }));
+  const members = filterMembersForViewer(membersResult.results || [], viewer).map((member) => {
+    const masked = maskMemberForViewer(member, viewer);
+    return {
+      ...masked,
+      longAbsent: truthy(member.longAbsent),
+      photoUrl: masked.photoKey ? `/api/photos/${encodeURIComponent(masked.photoKey)}` : ""
+    };
+  });
   const memberById = new Map(members.map((member) => [member.id, member]));
   const memberIds = new Set(memberById.keys());
   const lastVisitByMember = new Map();
@@ -3443,6 +3447,7 @@ async function handleMembers(request, env, path, viewerRole = ADMIN_ROLE, viewer
   if (request.method === "GET" && path[2] === "photos" && path.length === 3) {
     requireViewer(viewer);
     await assertViewerMemberAccess(env, viewer, id);
+    requirePhotoProfileAccess(viewer);
     if (!(await memberPhotoHistoryEnabled(env))) return json({ photos: [] });
     const rows = await env.DB.prepare(
       `SELECT id, photo_key AS photoKey, content_type AS contentType, replaced_at AS replacedAt
@@ -3601,18 +3606,21 @@ async function handleMembers(request, env, path, viewerRole = ADMIN_ROLE, viewer
   if (request.method === "POST" && path[2] === "photo") {
     requireViewerEdit(viewer);
     await assertViewerMemberAccess(env, viewer, id);
+    requirePhotoProfileAccess(viewer);
     return uploadMemberPhoto(request, env, id);
   }
 
   if (request.method === "POST" && path[2] === "photos" && path[3] === "restore") {
     requireViewerEdit(viewer);
     await assertViewerMemberAccess(env, viewer, id);
+    requirePhotoProfileAccess(viewer);
     return restoreMemberPhoto(request, env, id);
   }
 
   if (request.method === "DELETE" && path[2] === "photos" && path[3] && path.length === 4) {
     requireViewerEdit(viewer);
     await assertViewerMemberAccess(env, viewer, id);
+    requirePhotoProfileAccess(viewer);
     return deleteMemberPhotoHistory(request, env, id, path[3]);
   }
 
@@ -3639,14 +3647,24 @@ async function handleMembers(request, env, path, viewerRole = ADMIN_ROLE, viewer
 
 function scopedMemberBody(value, previous, viewer) {
   let body = value;
+  const restrictedProfile = viewerHasRestrictedProfile(viewer);
   if (!(viewer?.canViewSensitive || viewer?.role === "owner")) {
     body = {
       ...body,
-      phone: previous?.phone || "",
       homePhone: previous?.homePhone || "",
       birth: previous?.birth || "",
       address: previous?.address || ""
     };
+    if (restrictedProfile) {
+      // 기본 정보 뷰: 전화는 편집할 수 있고, 등록일·사진은 저장된 값을 보존한다.
+      body = {
+        ...body,
+        registeredAt: previous?.registeredAt || "",
+        photoKey: previous?.photoKey || ""
+      };
+    } else {
+      body = { ...body, phone: previous?.phone || "" };
+    }
   }
   if (viewer?.role !== "owner") {
     // 메모·기도제목은 소유자만 다루므로 저장된 값을 그대로 보존한다(다른 계정의 저장으로 지워지지 않게).
@@ -3657,6 +3675,13 @@ function scopedMemberBody(value, previous, viewer) {
     };
   }
   return body;
+}
+
+function requirePhotoProfileAccess(viewer) {
+  // 기본 정보 뷰 계정은 사진(현재·이전 포함)을 다루지 않는다.
+  if (viewerHasRestrictedProfile(viewer)) {
+    throw new HttpError("Photos are not available for this account", 403, "PHOTO_PROFILE_RESTRICTED");
+  }
 }
 
 async function handleCareTasks(request, env, path, viewer = ownerViewer()) {
@@ -4491,6 +4516,10 @@ async function uploadMemberPhoto(request, env, memberId) {
 }
 
 async function handlePhotoRead(request, env, keyParts, viewerRole, viewer = null) {
+  if (viewer && viewerHasRestrictedProfile(viewer)) {
+    // 기본 정보 뷰 계정은 사진 파일을 볼 수 없다.
+    return new Response("Not found", { status: 404 });
+  }
   if (!env.PHOTOS) return json({ error: "R2 binding PHOTOS is not configured" }, 503);
   let key;
   try {

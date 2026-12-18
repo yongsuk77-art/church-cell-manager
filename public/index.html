@@ -30,7 +30,7 @@
     <link rel="icon" href="/favicon.png?v=community-icon-2" type="image/png" sizes="512x512">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=community-icon-2">
     <link rel="manifest" href="/manifest.webmanifest?v=pwa-1">
-    <link rel="stylesheet" href="./styles.css?v=owner-private-1">
+    <link rel="stylesheet" href="./styles.css?v=basic-profile-1">
   </head>
   <body>
     <div class="app-shell">
@@ -89,13 +89,13 @@
             </svg>
             <span>심방일자</span>
           </button>
-          <button class="icon-button text-button subtle attendance-button" id="attendanceBtn" type="button" title="주일출석체크" aria-label="주일출석체크">
+          <button class="icon-button text-button subtle attendance-button" id="attendanceBtn" type="button" title="출석체크" aria-label="출석체크">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M8 11h8M8 15h5"></path>
               <rect x="4" y="5" width="16" height="16" rx="2"></rect>
               <path d="M16 3v4M8 3v4M4 9h16M15 18l2 2 4-4"></path>
             </svg>
-            <span>주일출석</span>
+            <span>출석체크</span>
           </button>
           <button class="icon-button text-button subtle memo-center-link" id="memoCenterBtn" type="button" title="공유 메모함" aria-label="공유 메모함 열기">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -119,6 +119,20 @@
           </button>
         </div>
       </header>
+
+      <div class="install-banner hidden" id="installBanner">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="7" y="2.5" width="10" height="19" rx="2.5"></rect>
+          <path d="M11 18.5h2"></path>
+        </svg>
+        <span id="installBannerText">휴대폰 홈 화면에 설치하고 앱처럼 바로 사용하세요</span>
+        <button class="icon-button text-button primary install-banner-button" id="installBannerBtn" type="button">앱 설치</button>
+        <button class="icon-button subtle install-banner-close" id="installBannerCloseBtn" type="button" title="닫기" aria-label="설치 배너 닫기">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
 
       <main class="workspace" id="workspace">
         <aside class="cell-rail">
@@ -280,7 +294,7 @@
                 <label>이름<input id="memberName" required></label>
                 <label>직분<input id="memberTitle"></label>
                 <div class="identity-actions wide">
-                  <label class="icon-button photo-button photo-change-button" title="사진 추가/수정" aria-label="사진 추가/수정">
+                  <label class="icon-button photo-button photo-change-button" id="photoChangeBtn" title="사진 추가/수정" aria-label="사진 추가/수정">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <rect x="3" y="5" width="18" height="14" rx="2"></rect>
                       <circle cx="8.5" cy="10.5" r="1.5"></circle>
@@ -361,8 +375,11 @@
                     <span id="memberCalendar" class="calendar-badge hidden">음력</span>
                   </div>
                 </label>
+                <label class="age-field hidden" id="memberGenderField">성별
+                  <input id="memberGender" class="age-output" readonly tabindex="-1">
+                </label>
                 <label class="wide">주소<input id="memberAddress"></label>
-                <label class="wide">교회등록일
+                <label class="wide" id="memberRegisteredAtField">교회등록일
                   <div class="date-input-row">
                     <input id="memberRegisteredAt" type="text" inputmode="numeric" autocomplete="off" placeholder="예: 2026-01-01">
                     <button class="icon-button subtle date-picker-button" id="memberRegisteredAtPickerBtn" type="button" title="달력으로 선택" aria-label="교회등록일 달력 선택">
@@ -557,8 +574,8 @@
       <section class="attendance-dialog" aria-labelledby="attendanceTitle">
         <div class="settings-head attendance-head">
           <div>
-            <p class="eyebrow">주일출석체크</p>
-            <h2 id="attendanceTitle">주일출석</h2>
+            <p class="eyebrow">출석체크</p>
+            <h2 id="attendanceTitle">토요예배 · 주일예배 출석</h2>
           </div>
           <button class="icon-button text-button subtle" id="attendanceCloseBtn" type="button" title="닫기" aria-label="닫기">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -569,7 +586,7 @@
         </div>
 
         <div class="attendance-toolbar">
-          <button class="icon-button subtle" id="attendancePrevBtn" type="button" title="이전 주일" aria-label="이전 주일">
+          <button class="icon-button subtle" id="attendancePrevBtn" type="button" title="이전 예배일" aria-label="이전 예배일">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M15 18l-6-6 6-6"></path>
             </svg>
@@ -578,7 +595,7 @@
             날짜
             <input id="attendanceDate" type="date">
           </label>
-          <button class="icon-button subtle" id="attendanceNextBtn" type="button" title="다음 주일" aria-label="다음 주일">
+          <button class="icon-button subtle" id="attendanceNextBtn" type="button" title="다음 예배일" aria-label="다음 예배일">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 18l6-6-6-6"></path>
             </svg>
@@ -586,6 +603,7 @@
           <div class="attendance-date-label" id="attendanceDateLabel"></div>
         </div>
 
+        <div id="attendanceWorshipDates" class="attendance-worship-dates" aria-label="예배일 빠른 선택"></div>
         <div id="attendanceHistory" class="attendance-history"></div>
         <div class="attendance-mode-bar">
           <strong>체크 상태</strong>
@@ -1027,6 +1045,6 @@
     <div id="toast" class="toast" role="status"></div>
     <script src="./member-details.js?v=member-details-4"></script>
     <script src="./pwa.js?v=pwa-1"></script>
-    <script src="./app.js?v=owner-private-1"></script>
+    <script src="./app.js?v=basic-profile-1"></script>
   </body>
 </html>

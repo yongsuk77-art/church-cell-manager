@@ -205,7 +205,7 @@ test("the existing visit and attendance toolbar controls remain available", () =
   const visitButton = appHtml.slice(visitStart, visitEnd);
   const attendanceButton = appHtml.slice(attendanceStart, attendanceEnd);
   assert.match(visitButton, /심방일자/);
-  assert.match(attendanceButton, /주일출석/);
+  assert.match(attendanceButton, /출석체크/);
 });
 
 test("memo member links consistently use church-member wording", () => {

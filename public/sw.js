@@ -37,6 +37,39 @@ self.addEventListener("notificationclick", (event) => {
   })());
 });
 
+// 설치 가능(installable) 기준을 충족하고 오프라인에서도 앱 셸이 뜨도록 정적 자산만 캐시한다.
+// HTML·API 응답은 인증 상태와 함께 바뀌므로 캐시하지 않는다.
+const STATIC_ASSET_PATTERN = /\.(?:js|css|png|jpg|jpeg|svg|ico|webp|woff2?)$/i;
+const STATIC_CACHE_NAME = "pastoral-static-v1";
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/__auth/")) return;
+  if (!STATIC_ASSET_PATTERN.test(url.pathname)) return;
+  event.respondWith(cacheFirstStaticAsset(request));
+});
+
+async function cacheFirstStaticAsset(request) {
+  const cache = await caches.open(STATIC_CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  try {
+    const response = await fetch(request);
+    if (response.ok) cache.put(request, response.clone());
+    return response;
+  } catch {
+    return new Response("offline", { status: 503, statusText: "Offline" });
+  }
+}
+
 function readPayload(data) {
   if (!data) return {};
   try {

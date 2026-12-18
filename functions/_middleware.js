@@ -40,6 +40,7 @@ const PUBLIC_AUTH_ASSETS = new Set([
   "/share-card.png",
   "/favicon.svg",
   "/favicon.png",
+  "/pwa-icon-192.png",
   "/apple-touch-icon.png"
 ]);
 const PUBLIC_API_PATHS = new Set([

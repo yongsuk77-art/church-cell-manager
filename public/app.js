@@ -154,6 +154,7 @@ async function init() {
   await loadState();
   state.selectedCellId = state.selectedCellId || state.cells[0]?.id || "";
   render();
+  renderInstallBanner();
   await loadDashboardData(false);
   if (openTodayPastoral) showDashboard();
   renderAlarmNotifications();
@@ -164,13 +165,13 @@ function bindElements() {
   [
     "workspace", "cellTabs", "searchInput", "showArchived", "memberGrid", "cellTitle", "cellMeta", "cellWordBtn", "cellPrintBtn", "allWordBtn", "allPrintBtn",
     "activeCount", "archivedCount", "addMemberBtn", "memoCenterBtn", "communityBtn", "dashboardBtn", "dashboardBadge", "dashboardModal", "dashboardCloseBtn", "dashboardRefreshBtn", "dashboardSummary", "dashboardStatus", "dashboardContent", "visitDatesBtn", "attendanceBtn", "attendanceModal", "attendanceCloseBtn", "attendancePrevBtn", "attendanceNextBtn",
-    "attendanceDate", "attendanceDateLabel", "attendanceHistory", "attendanceModeTabs", "attendanceSummary", "attendanceCellStats", "attendanceMemberGrid", "attendanceResults",
+    "attendanceDate", "attendanceDateLabel", "attendanceWorshipDates", "attendanceHistory", "attendanceModeTabs", "attendanceSummary", "attendanceCellStats", "attendanceMemberGrid", "attendanceResults",
     "attendanceSaveBtn", "attendanceClearBtn", "settingsBtn", "settingsModal", "settingsForm", "settingsTabs", "settingsCloseBtn", "settingsCancelBtn", "logoutBtn", "annualReportBtn", "railAnnualReportBtn",
     "communityTitleText", "communityTitleInput", "saveCommunityTitleBtn", "currentChurchStatus", "churchSwitchSelect", "churchSwitchBtn", "churchCreatePanel", "newChurchName", "newChurchFirstCell", "churchCreateBtn", "churchUsersLink", "churchSettingsStatus", "currentPassword", "newPassword", "confirmPassword", "autoLoginStatus", "autoLoginRevokeBtn", "passkeyStatus", "passkeyRegisterBtn", "passkeyClearBtn", "pwaInstallStatus", "pwaInstallBtn", "webPushStatusBadge", "webPushDevice", "webPushRegisterBtn", "webPushTestBtn", "webPushUnregisterBtn", "webPushStatus", "relayEnrollmentStatusBadge", "relayEnrollmentSummary", "relayEnrollmentRequestPanel", "relayEnrollmentRequestLabel", "relayEnrollmentRequestCodeOutput", "relayEnrollmentRequestExpiry", "relayEnrollmentRequestCreateBtn", "relayEnrollmentRequestCopyBtn", "relayEnrollmentStatus", "callNoteRefreshBtn", "callNoteWebhookUrl", "callNoteTokenBtn", "callNoteTokenReissueBtn", "callNoteTokenOutput", "callNoteStatus", "callNoteInbox", "mobileNotificationStatusBadge", "mobilePairCodeOutput", "mobilePairCodeExpiry", "mobilePairCodeCreateBtn", "mobilePairLockHint", "mobileDeviceList", "mobileNotificationRefreshBtn", "mobileDeliveryList", "mobileNotificationStatus", "visitDatesModal", "visitDatesCloseBtn", "visitMonthPrevBtn", "visitMonthNextBtn", "visitMonthLabel", "visitCalendar", "visitDateSelectedLabel", "visitDateEntries", "visitRecordModal", "visitRecordCloseBtn", "detailPanel", "emptyDetail",
-    "memberForm", "formMode", "formTitle", "backToListBtn", "basicInfoJumpBtn", "contactMemberBtn", "contactMemberActions", "contactCallLink", "contactSmsLink", "bottomBackToListBtn", "closePanelBtn", "photoPreview", "photoHistory", "photoHistoryList", "profileDetails", "openVisitRecordBtn", "openMemberMemosBtn", "memberWordBtn", "memberPrintBtn",
+    "memberForm", "formMode", "formTitle", "backToListBtn", "basicInfoJumpBtn", "contactMemberBtn", "contactMemberActions", "contactCallLink", "contactSmsLink", "bottomBackToListBtn", "closePanelBtn", "photoPreview", "photoChangeBtn", "photoHistory", "photoHistoryList", "profileDetails", "openVisitRecordBtn", "openMemberMemosBtn", "memberWordBtn", "memberPrintBtn",
     "quickCellMovePanel", "quickCellMove", "quickCellMoveBtn",
     "photoInput", "memberName", "memberTitle", "memberCell",
-    "memberRole", "memberBaptismStatus", "memberPhone", "memberHomePhone", "memberBirth", "memberBirthCalendar", "memberRegisteredAt", "memberRegisteredAtPicker", "memberRegisteredAtPickerBtn", "memberAge", "memberCalendar", "memberAddress", "memberLongAbsent", "memberNewBeliever", "memberMemo", "memberPrayer",
+    "memberRole", "memberBaptismStatus", "memberPhone", "memberHomePhone", "memberBirth", "memberBirthCalendar", "memberRegisteredAt", "memberRegisteredAtPicker", "memberRegisteredAtPickerBtn", "memberRegisteredAtField", "memberAge", "memberCalendar", "memberGender", "memberGenderField", "memberAddress", "memberLongAbsent", "memberNewBeliever", "memberMemo", "memberPrayer",
     "taskSection", "taskCount", "taskDueDate", "taskAssignee", "taskTitle", "taskNote", "taskSaveBtn", "taskCancelBtn", "taskList",
     "prayerSection", "prayerCount", "prayerContent", "prayerAnswerField", "prayerAnswerNote", "prayerUrgent", "prayerSaveBtn", "prayerCancelBtn", "prayerFilters", "prayerList",
     "timelineSection", "timelineCount", "timelineRefreshBtn", "timelineFilters", "timelineList",
@@ -182,6 +183,7 @@ function bindElements() {
     "cellSettingsBtn", "cellSettingsModal", "cellSettingsForm", "cellSettingsTitle", "cellSettingsName", "cellSettingsMeta", "cellSettingsGender", "cellSettingsCloseBtn", "cellSettingsSaveBtn", "cellSettingsDeleteBtn",
     "cellMoveUpBtn", "cellMoveDownBtn", "cellOrderPositionHint",
     "reorganizeToggleBtn", "reorganizeBar", "reorganizeCount", "reorganizeTarget", "reorganizeSelectAllBtn", "reorganizeClearBtn", "reorganizeMoveBtn", "reorganizeExitBtn",
+    "installBanner", "installBannerText", "installBannerBtn", "installBannerCloseBtn",
     "toast"
   ].forEach((id) => {
     el[id] = document.getElementById(id);
@@ -249,8 +251,8 @@ function bindEvents() {
   el.visitDatesBtn.addEventListener("click", openVisitDates);
   el.attendanceBtn.addEventListener("click", openSundayAttendance);
   el.attendanceCloseBtn.addEventListener("click", closeSundayAttendance);
-  el.attendancePrevBtn.addEventListener("click", () => shiftSundayAttendanceDate(-7));
-  el.attendanceNextBtn.addEventListener("click", () => shiftSundayAttendanceDate(7));
+  el.attendancePrevBtn.addEventListener("click", () => shiftWorshipDate(-1));
+  el.attendanceNextBtn.addEventListener("click", () => shiftWorshipDate(1));
   el.attendanceDate.addEventListener("change", () => loadSundayAttendanceDate(el.attendanceDate.value));
   el.attendanceSaveBtn.addEventListener("click", saveSundayAttendance);
   el.attendanceClearBtn.addEventListener("click", clearSundayAttendance);
@@ -264,7 +266,7 @@ function bindEvents() {
     }
     const detailButton = closestElement(event.target, "[data-attendance-member-detail]");
     if (detailButton) {
-      state.returnToAttendanceDate = state.attendanceDate || nearestSundayDate();
+      state.returnToAttendanceDate = state.attendanceDate || nearestWorshipDate();
       closeSundayAttendance();
       selectMember(detailButton.dataset.attendanceMemberDetail);
     }
@@ -277,6 +279,10 @@ function bindEvents() {
     }
   });
   el.attendanceHistory.addEventListener("click", (event) => {
+    const button = closestElement(event.target, "[data-attendance-date]");
+    if (button) loadSundayAttendanceDate(button.dataset.attendanceDate);
+  });
+  el.attendanceWorshipDates.addEventListener("click", (event) => {
     const button = closestElement(event.target, "[data-attendance-date]");
     if (button) loadSundayAttendanceDate(button.dataset.attendanceDate);
   });
@@ -340,12 +346,16 @@ function bindEvents() {
   el.passkeyRegisterBtn.addEventListener("click", registerPasskey);
   el.passkeyClearBtn.addEventListener("click", clearPasskeys);
   el.pwaInstallBtn.addEventListener("click", installPastoralApp);
+  el.installBannerBtn.addEventListener("click", installPastoralAppFromBanner);
+  el.installBannerCloseBtn.addEventListener("click", dismissInstallBanner);
   el.webPushRegisterBtn.addEventListener("click", registerWebPushDevice);
   el.webPushTestBtn.addEventListener("click", sendWebPushTest);
   el.webPushUnregisterBtn.addEventListener("click", unregisterWebPushDevice);
   window.addEventListener("pastoral:pwa-installable", renderPwaInstallState);
   window.addEventListener("pastoral:pwa-installed", renderPwaInstallState);
   window.addEventListener("pastoral:pwa-ready", renderPwaInstallState);
+  window.addEventListener("pastoral:pwa-installable", renderInstallBanner);
+  window.addEventListener("pastoral:pwa-installed", renderInstallBanner);
   el.annualReportBtn.addEventListener("click", openAnnualReport);
   el.railAnnualReportBtn.addEventListener("click", openAnnualReport);
   el.memberWordBtn.addEventListener("click", () => exportCareReport("word", "member"));
@@ -1428,6 +1438,15 @@ function renderViewerAccess() {
   el.restoreBtn.classList.toggle("access-hidden", !viewer.canEdit);
   el.deleteBtn.classList.toggle("access-hidden", !viewer.canEdit || !["owner", "pastor"].includes(viewer.role));
   el.taskSection.classList.toggle("readonly-section", !viewer.canEdit);
+  const basicProfile = viewerHasBasicProfileView();
+  el.photoChangeBtn?.classList.toggle("hidden", basicProfile);
+  el.memberHomePhone.closest("label")?.classList.toggle("hidden", basicProfile);
+  el.memberBirth.closest("label")?.classList.toggle("hidden", basicProfile);
+  el.memberBirthCalendar.closest("label")?.classList.toggle("hidden", basicProfile);
+  el.memberAddress.closest("label")?.classList.toggle("hidden", basicProfile);
+  el.memberRegisteredAtField?.classList.toggle("hidden", basicProfile);
+  el.memberNewBeliever.closest("label")?.classList.toggle("hidden", basicProfile);
+  el.memberGenderField?.classList.toggle("hidden", !basicProfile);
   const isOwnerViewer = viewer.role === "owner";
   el.prayerSection.classList.toggle("hidden", !isOwnerViewer);
   el.memberMemo.closest("label")?.classList.toggle("hidden", !isOwnerViewer);
@@ -1520,8 +1539,8 @@ function renderDashboard() {
   ));
   const attendanceRows = (dashboard.attendanceRisks || []).map((member) => dashboardMemberRowHtml(
     member,
-    `${member.consecutiveAbsences}주 연속 결석${member.longAbsent ? " · 장기결석" : ""}`,
-    `${member.consecutiveAbsences}주`
+    `${member.consecutiveAbsences}회 연속 결석${member.longAbsent ? " · 장기결석" : ""}`,
+    `${member.consecutiveAbsences}회`
   ));
   const careGapRows = (dashboard.careGaps || []).map((member) => dashboardMemberRowHtml(
     member,
@@ -1542,8 +1561,8 @@ function renderDashboard() {
   el.dashboardContent.innerHTML = [
     dashboardGroupHtml("dashboardBirthdays", "생일 및 7일 이내", dashboard.birthdays?.length || 0, birthdayRows),
     dashboardGroupHtml("dashboardNewFamilies", "새가족 미연락", dashboard.newFamilies?.length || 0, newFamilyRows),
-    dashboardGroupHtml("dashboardAttendance", "3주 이상 연속 결석", dashboard.attendanceRisks?.length || 0, attendanceRows,
-      dashboard.attendanceSessionCount < 3 ? "출석 기록이 3주 이상 쌓이면 자동으로 표시됩니다." : ""),
+    dashboardGroupHtml("dashboardAttendance", "3회 이상 연속 결석", dashboard.attendanceRisks?.length || 0, attendanceRows,
+      dashboard.attendanceSessionCount < 3 ? "출석 기록이 3회 이상 쌓이면 자동으로 표시됩니다." : ""),
     dashboardGroupHtml("dashboardCareGaps", "90일 이상 심방 공백", dashboard.careGaps?.length || 0, careGapRows),
     dashboardGroupHtml("dashboardTasks", "이번 주 후속 돌봄", dashboard.tasks?.length || 0, taskRows),
     dashboardGroupHtml("dashboardPrayers", "긴급 기도제목", dashboard.urgentPrayers?.length || 0, prayerRows)
@@ -2130,7 +2149,9 @@ function renderDetail() {
   el.memberRegisteredAt.value = formatDateInputValue(member.registeredAt || "");
   el.memberRegisteredAtPicker.value = parseDateValue(el.memberRegisteredAt.value) ? el.memberRegisteredAt.value : "";
   el.memberNewBeliever.checked = isNewMember(member);
+  el.memberGender.value = cellGenderLabel(member);
   el.memberAge.value = birth.date ? ageLabel(birth.date) : (birth.age ? birth.age + "\uC138" : "");
+  if (viewerHasBasicProfileView() && Number.isFinite(member.age)) el.memberAge.value = member.age + "세";
   renderLunarMarker(birth.marker);
   el.memberAddress.value = member.address || "";
   el.memberLongAbsent.checked = Boolean(member.longAbsent);
@@ -2362,6 +2383,17 @@ async function moveMemberCellToApi(memberId, cellId) {
 
 function canManageCells() {
   return Boolean(state.viewer?.canManageCells);
+}
+
+function viewerHasBasicProfileView() {
+  // 기본 정보 뷰: 민감정보 미열람 + "기본 정보만 보기" 권한 계정은 이름·전화·나이·성별만 본다.
+  const viewer = state.viewer || {};
+  return Boolean(viewer.canViewContact) && !viewer.canViewSensitive;
+}
+
+function cellGenderLabel(member) {
+  const cell = state.cells.find((item) => item.id === (member?.cellId || ""));
+  return cell?.gender || "";
 }
 
 function handleMemberCardClick(memberId) {
@@ -3384,7 +3416,7 @@ async function writeFetch(url, options = {}) {
 }
 
 async function openSundayAttendance() {
-  state.attendanceDate = state.attendanceDate || nearestSundayDate();
+  state.attendanceDate = state.attendanceDate || nearestWorshipDate();
   state.attendanceMarkMode = "present";
   el.attendanceDate.value = state.attendanceDate;
   el.attendanceModal.classList.remove("hidden");
@@ -3400,7 +3432,7 @@ function closeSundayAttendance() {
 }
 
 async function returnToSundayAttendance() {
-  const date = state.returnToAttendanceDate || state.attendanceDate || nearestSundayDate();
+  const date = state.returnToAttendanceDate || state.attendanceDate || nearestWorshipDate();
   state.returnToAttendanceDate = "";
   state.attendanceDate = date;
   await openSundayAttendance();
@@ -3415,16 +3447,18 @@ async function loadSundayAttendanceSessions() {
       const data = await response.json();
       state.attendanceSessions = Array.isArray(data.sessions) ? data.sessions : [];
       renderAttendanceHistory();
+      renderAttendanceWorshipDates();
       return;
     } catch {
       state.apiOnline = false;
     }
   }
   renderAttendanceHistory();
+  renderAttendanceWorshipDates();
 }
 
 async function loadSundayAttendanceDate(dateValue) {
-  const date = normalizeDateInput(dateValue) || nearestSundayDate();
+  const date = normalizeDateInput(dateValue) || nearestWorshipDate();
   state.attendanceDate = date;
   el.attendanceDate.value = date;
 
@@ -3463,7 +3497,7 @@ async function loadSundayAttendanceDate(dateValue) {
 }
 
 function renderSundayAttendance() {
-  const date = state.attendanceDate || nearestSundayDate();
+  const date = state.attendanceDate || nearestWorshipDate();
   const members = attendanceMembersForSelectedDate();
   const statuses = attendanceStatusMap(members);
   const presentIds = new Set(members
@@ -3474,12 +3508,16 @@ function renderSundayAttendance() {
   const totalCount = members.length;
 
   el.attendanceDate.value = date;
-  el.attendanceDateLabel.textContent = formatKoreanDateLabel(date);
+  const worshipKind = worshipDateKind(date);
+  el.attendanceDateLabel.textContent = worshipKind
+    ? `${formatKoreanDateLabel(date)} · ${worshipKindLabel(worshipKind)}`
+    : formatKoreanDateLabel(date);
   Array.from(el.attendanceModeTabs.querySelectorAll("[data-attendance-mode]")).forEach((button) => {
     button.classList.toggle("active", button.dataset.attendanceMode === state.attendanceMarkMode);
   });
   renderAttendanceSummary(totalCount, statusCounts);
   renderAttendanceHistory();
+  renderAttendanceWorshipDates();
   renderAttendanceCellStats(members, presentIds);
   renderAttendanceMemberGrid(members, presentIds, statuses);
   renderAttendanceResults(members, statuses);
@@ -3501,17 +3539,42 @@ function renderAttendanceHistory() {
     .slice(0, 12);
 
   if (!sessions.length) {
-    el.attendanceHistory.innerHTML = '<p class="attendance-empty">저장된 주일출석 기록이 없습니다.</p>';
+    el.attendanceHistory.innerHTML = '<p class="attendance-empty">저장된 출석 기록이 없습니다.</p>';
     return;
   }
 
   el.attendanceHistory.innerHTML = sessions.map((session) => {
     const active = session.attendanceDate === state.attendanceDate ? "active" : "";
-    return `<button class="attendance-history-chip ${active}" data-attendance-date="${escapeAttribute(session.attendanceDate)}" type="button">
+    const saturday = worshipDateKind(session.attendanceDate) === "saturday" ? "saturday" : "";
+    return `<button class="attendance-history-chip ${saturday} ${active}" data-attendance-date="${escapeAttribute(session.attendanceDate)}" type="button">
       <strong>${escapeHtml(formatShortDateLabel(session.attendanceDate))}</strong>
       <span>${Number(session.presentCount || 0)}/${Number(session.totalCount || 0)}명</span>
     </button>`;
   }).join("");
+}
+
+// 토요예배·주일예배 날짜는 선택이나 저장 여부와 관계없이 항상 자동 제공한다.
+function renderAttendanceWorshipDates() {
+  if (!el.attendanceWorshipDates) return;
+  const anchor = parseDateValue(state.attendanceDate) || parseDateValue(nearestWorshipDate()) || new Date();
+  const savedSessions = new Map((state.attendanceSessions || []).map((session) => [session.attendanceDate, session]));
+  const chips = [];
+  for (let offset = -9; offset <= 9; offset += 1) {
+    const candidate = new Date(anchor);
+    candidate.setDate(candidate.getDate() + offset);
+    const value = localDateString(candidate);
+    const kind = worshipDateKind(value);
+    if (!kind) continue;
+    const session = savedSessions.get(value);
+    const savedText = session ? ` · ${Number(session.presentCount || 0)}/${Number(session.totalCount || 0)}명` : "";
+    const active = value === state.attendanceDate ? " active" : "";
+    const saturday = kind === "saturday" ? " saturday" : "";
+    chips.push(`<button class="worship-date-chip${saturday}${active}" data-attendance-date="${escapeAttribute(value)}" type="button">
+      <strong>${escapeHtml(formatShortDateLabel(value))}</strong>
+      <span>${escapeHtml(worshipKindLabel(kind))}${savedText}</span>
+    </button>`);
+  }
+  el.attendanceWorshipDates.innerHTML = chips.join("");
 }
 
 function renderAttendanceCellStats(members, presentIds) {
@@ -3859,16 +3922,20 @@ function restoreAttendanceScroll(stateToRestore) {
   requestAnimationFrame(() => requestAnimationFrame(restore));
 }
 
-function shiftSundayAttendanceDate(dayOffset) {
-  const current = parseDateValue(state.attendanceDate) || parseDateValue(nearestSundayDate());
-  current.setDate(current.getDate() + dayOffset);
-  loadSundayAttendanceDate(localDateString(current));
+function shiftWorshipDate(direction) {
+  const current = parseDateValue(state.attendanceDate) || parseDateValue(nearestWorshipDate());
+  const next = new Date(current);
+  do {
+    next.setDate(next.getDate() + direction);
+  } while (!worshipDateKind(localDateString(next)));
+  loadSundayAttendanceDate(localDateString(next));
 }
 
 async function saveSundayAttendance() {
-  const attendanceDate = normalizeDateInput(el.attendanceDate.value) || state.attendanceDate || nearestSundayDate();
-  if (!isSundayDate(attendanceDate)) {
-    const ok = confirm("선택한 날짜가 주일이 아닙니다. 그래도 저장할까요?");
+  const attendanceDate = normalizeDateInput(el.attendanceDate.value) || state.attendanceDate || nearestWorshipDate();
+  const worshipKind = worshipDateKind(attendanceDate);
+  if (!worshipKind) {
+    const ok = confirm("예배일(토요일·주일)이 아닙니다. 그래도 저장할까요?");
     if (!ok) return;
   }
   if (!ensureWritableStore()) return;
@@ -3886,7 +3953,7 @@ async function saveSundayAttendance() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           attendanceDate,
-          label: formatKoreanDateLabel(attendanceDate),
+          label: worshipKind ? `${worshipKindLabel(worshipKind)} (${attendanceDate})` : formatKoreanDateLabel(attendanceDate),
           presentMemberIds,
           attendanceStatuses
         })
@@ -3908,14 +3975,14 @@ async function saveSundayAttendance() {
     persist();
     renderSundayAttendance();
     await loadDashboardData(false);
-    toast("주일출석이 저장되었습니다");
+    toast("출석이 저장되었습니다");
   } catch (error) {
     if (D1_REQUIRED) {
       state.apiOnline = false;
       handleRequiredD1Failure();
       return;
     }
-    toast(error.message || "주일출석을 저장하지 못했습니다");
+    toast(error.message || "출석을 저장하지 못했습니다");
   } finally {
     el.attendanceSaveBtn.disabled = false;
   }
@@ -4404,6 +4471,55 @@ async function installPastoralApp() {
   } finally {
     renderPwaInstallState();
   }
+}
+
+const INSTALL_BANNER_DISMISS_KEY = "seosanch-cell:install-banner-dismissed";
+
+function renderInstallBanner() {
+  if (!el.installBanner) return;
+  const pwa = window.PastoralPwa;
+  const platform = pwa?.platform?.() || "";
+  let dismissed = false;
+  try {
+    dismissed = localStorage.getItem(INSTALL_BANNER_DISMISS_KEY) === "1";
+  } catch {
+    dismissed = false;
+  }
+  const showable = Boolean(pwa) && !pwa.isStandalone() && !dismissed
+    && ["ios", "android"].includes(platform);
+  el.installBanner.classList.toggle("hidden", !showable);
+  if (!showable) return;
+  el.installBannerText.textContent = pwa.canPromptInstall()
+    ? "홈 화면에 설치하고 앱처럼 바로 사용하세요"
+    : pwa.isIos()
+      ? "Safari의 공유 버튼에서 '홈 화면에 추가'를 선택하세요"
+      : "브라우저 메뉴에서 '앱 설치' 또는 '홈 화면에 추가'를 선택하세요";
+}
+
+async function installPastoralAppFromBanner() {
+  const pwa = window.PastoralPwa;
+  if (!pwa) return;
+  el.installBannerBtn.disabled = true;
+  try {
+    const result = await pwa.install();
+    if (result.status === "manual-ios") {
+      alert("Safari 아래쪽의 공유 버튼을 누른 뒤 '홈 화면에 추가'를 선택하세요.");
+    } else if (result.status === "manual") {
+      alert("브라우저 메뉴에서 '앱 설치' 또는 '홈 화면에 추가'를 선택하세요.");
+    } else if (result.status === "accepted") {
+      toast("목양웹 설치를 시작했습니다");
+    }
+  } finally {
+    el.installBannerBtn.disabled = false;
+    renderInstallBanner();
+  }
+}
+
+function dismissInstallBanner() {
+  try {
+    localStorage.setItem(INSTALL_BANNER_DISMISS_KEY, "1");
+  } catch {}
+  el.installBanner?.classList.add("hidden");
 }
 
 async function loadWebPushStatus(options = {}) {
@@ -5680,6 +5796,8 @@ function ageLabel(dateValue) {
 }
 
 function isNewMember(member) {
+  // 기본 정보 뷰 계정은 등록일 대신 서버가 계산한 newBeliever 플래그를 본다.
+  if (member?.newBeliever !== undefined) return member.newBeliever === true;
   const registeredDate = parseDateValue(member?.registeredAt);
   if (!registeredDate) return false;
 
@@ -5706,12 +5824,25 @@ function calculateAge(dateValue) {
   return age >= 0 ? age : NaN;
 }
 
-function nearestSundayDate() {
+function nearestWorshipDate() {
+  // 오늘이 토·일이 아니면 가장 최근의 토·일 예배일을 반환한다.
   const date = new Date();
   const day = date.getDay();
-  const offset = day === 0 ? 0 : (day <= 3 ? -day : 7 - day);
-  date.setDate(date.getDate() + offset);
+  if (day === 0 || day === 6) return localDateString(date);
+  date.setDate(date.getDate() - (day - 1));
   return localDateString(date);
+}
+
+function worshipDateKind(dateValue) {
+  const date = parseDateValue(dateValue);
+  if (!date) return "";
+  if (date.getDay() === 6) return "saturday";
+  if (date.getDay() === 0) return "sunday";
+  return "";
+}
+
+function worshipKindLabel(kind) {
+  return kind === "saturday" ? "토요예배" : kind === "sunday" ? "주일예배" : "";
 }
 
 function normalizeDateInput(value) {
@@ -5749,11 +5880,6 @@ function formatShortDateLabel(dateValue) {
   if (!date) return dateValue || "";
   const weekdays = ["주일", "월", "화", "수", "목", "금", "토"];
   return `${date.getMonth() + 1}/${date.getDate()} ${weekdays[date.getDay()]}`;
-}
-
-function isSundayDate(dateValue) {
-  const date = parseDateValue(dateValue);
-  return Boolean(date && date.getDay() === 0);
 }
 
 function today() {
